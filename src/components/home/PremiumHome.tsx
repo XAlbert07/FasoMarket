@@ -7,9 +7,20 @@ import { HomeHero } from "@/components/home/HomeHero";
 import { CategoryBento } from "@/components/home/CategoryBento";
 import { ListingsFeed } from "@/components/home/ListingsFeed";
 import SponsoredListingsSection from "@/components/home/SponsoredListingsSection";
+import {
+  FollowedSellersSection,
+  RecentlyViewedSection,
+  SavedSearchAlerts,
+} from "@/components/home/RetentionSections";
 import { PublishStrip } from "@/components/home/PublishStrip";
-import FadeIn from "@/components/ui/fade-in";
+import { addRecentSearch } from "@/lib/searchStore";
+import { SearchCategoryOption } from "@/components/search/SearchCombobox";
 
+/**
+ * Page d'accueil : recherche, rail de catégories, annonces.
+ * Les annonces arrivent tôt, y compris sur mobile : rien entre la
+ * recherche et le contenu. Toute la logique de données est inchangée.
+ */
 export const PremiumHome = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -28,35 +39,50 @@ export const PremiumHome = () => {
     [categories]
   );
 
-  const recentListings = useMemo(() => listings.slice(0, 10), [listings]);
+  /**
+   * Nombre total réel d'annonces : somme des compteurs par catégorie.
+   * (Le nombre d'annonces récupérées pour l'accueil est plafonné par la
+   * pagination, il ne doit pas être présenté comme un total.)
+   */
+  const totalListings = useMemo(
+    () => categories.reduce((sum, c) => sum + (c.listing_count || 0), 0),
+    [categories]
+  );
+
   const sponsoredListings = useMemo(
     () => listings.filter((listing) => Boolean(listing.featured)).slice(0, 5),
     [listings]
   );
+  const recentListings = useMemo(() => {
+    const featuredIds = new Set(sponsoredListings.map((l) => l.id));
+    const rest = listings.filter((l) => !featuredIds.has(l.id));
+    return (rest.length > 0 ? rest : listings).slice(0, 10);
+  }, [listings, sponsoredListings]);
 
-  const activeCategoryCount = useMemo(
-    () => categories.filter((c) => c.listing_count > 0).length,
-    [categories]
-  );
-
-  const topCities = useMemo(() => {
-    const counts = new Map<string, number>();
-    listings.forEach((l) => {
-      if (!l.location?.trim()) return;
-      const city = l.location.trim();
-      counts.set(city, (counts.get(city) || 0) + 1);
-    });
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([city]) => city);
-  }, [listings]);
+  const launchSearch = (rawQuery: string) => {
+    const params = new URLSearchParams();
+    if (rawQuery.trim()) {
+      params.set("q", rawQuery.trim());
+      addRecentSearch(rawQuery.trim());
+    }
+    if (location.trim()) params.set("location", location.trim());
+    navigate(`/listings?${params.toString()}`);
+  };
 
   const handleSearch = (event: FormEvent) => {
     event.preventDefault();
+    launchSearch(query);
+  };
+
+  const handleSelectCategory = (category: SearchCategoryOption) => {
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
     if (location.trim()) params.set("location", location.trim());
-    navigate(`/listings?${params.toString()}`);
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    navigate(
+      category.slug
+        ? `/category/${category.slug}${suffix}`
+        : `/listings?q=${encodeURIComponent(category.name)}${suffix ? `&${params.toString()}` : ""}`
+    );
   };
 
   return (
@@ -67,30 +93,35 @@ export const PremiumHome = () => {
         onQueryChange={setQuery}
         onLocationChange={setLocation}
         onSubmit={handleSearch}
-        listingCount={listings.length}
-        activeCategoryCount={activeCategoryCount}
-        topCities={topCities}
+        onSearch={launchSearch}
+        onSelectCategory={handleSelectCategory}
+        categories={sortedCategories}
+        listingCount={totalListings}
       />
+      <CategoryBento categories={sortedCategories} />
 
-      <FadeIn duration={0.35} yOffset={8}>
-        <CategoryBento categories={sortedCategories.slice(0, 8)} />
-      </FadeIn>
+      {/* Rétention (V5) : alertes et historique, compacts, avant le flux ;
+          chaque section disparaît quand elle n'a rien de réel à montrer. */}
+      <SavedSearchAlerts />
+      <RecentlyViewedSection />
 
       {sponsoredListings.length > 0 && (
-        <FadeIn delay={0.05} duration={0.35} yOffset={8}>
-          <SponsoredListingsSection listings={sponsoredListings} />
-        </FadeIn>
+        <SponsoredListingsSection listings={sponsoredListings} />
       )}
+      <ListingsFeed
+        listings={recentListings}
+        loading={loading}
+        categories={sortedCategories}
+        isFavorite={isFavorite}
+        onToggleFavorite={toggleFavorite}
+      />
 
-      <FadeIn delay={0.08} duration={0.35} yOffset={8}>
-        <ListingsFeed
-          listings={recentListings}
-          loading={loading}
-          categories={sortedCategories}
-          isFavorite={isFavorite}
-          onToggleFavorite={toggleFavorite}
-        />
-      </FadeIn>
+      {/* Nouveautés des vendeurs suivis : après les annonces récentes,
+          pour garder les annonces tôt sur mobile (principe V4). */}
+      <FollowedSellersSection
+        isFavorite={isFavorite}
+        onToggleFavorite={toggleFavorite}
+      />
 
       <PublishStrip />
     </div>

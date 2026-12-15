@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useGuestMessages } from "@/hooks/useGuestMessages";
-import { useSellerActiveListings } from "@/hooks/useSellerListings";
 import { useSellerProfile } from "@/hooks/useSellerProfile";
 import { useToast } from "@/hooks/use-toast";
 import { useAutoRecordView } from "@/hooks/useListingViews";
+import { shareListing, type ShareResult } from "@/lib/share";
 
 interface GuestMessageData {
   name: string;
@@ -33,8 +33,6 @@ export const useListingDetailController = (listing: any) => {
 
   const [isChatModalOpen, setIsChatModalOpen] = useState(false);
   const [isGuestMessageModalOpen, setIsGuestMessageModalOpen] = useState(false);
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const [showPhoneNumber, setShowPhoneNumber] = useState(false);
   const [phoneLoading, setPhoneLoading] = useState(false);
 
@@ -44,7 +42,6 @@ export const useListingDetailController = (listing: any) => {
   const { favorites, addToFavorites, removeFromFavorites, loading: favLoading } = useFavorites();
 
   const { profile: sellerProfile, loading: profileLoading } = useSellerProfile(listing.user_id);
-  const { loading: listingsLoading, count: activeListingsCount } = useSellerActiveListings(listing.user_id, 6);
 
   const isFavorite = favorites.some((fav) => fav.listing_id === listing.id);
 
@@ -94,40 +91,22 @@ export const useListingDetailController = (listing: any) => {
     }
   };
 
-  const handleShare = async () => {
-    const shareData = {
-      title: listing.title,
-      text: `Découvrez cette annonce sur FasoMarket : ${listing.title}`,
-      url: window.location.href,
-    };
-
-    if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
-      try {
-        await navigator.share(shareData);
-      } catch {
-        setIsShareModalOpen(true);
-      }
-      return;
-    }
-
-    setIsShareModalOpen(true);
-  };
-
-  const copyToClipboard = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
+  /** Partage réel (Web Share ou copie du lien) avec confirmation visible. */
+  const handleShare = async (): Promise<ShareResult> => {
+    const result = await shareListing(listing.title);
+    if (result === "copied") {
       toast({
         title: "Lien copié",
         description: "Le lien de l'annonce a été copié dans le presse-papiers.",
       });
-      setIsShareModalOpen(false);
-    } catch {
+    } else if (result === "failed") {
       toast({
-        title: "Erreur",
-        description: "Impossible de copier le lien.",
+        title: "Partage impossible",
+        description: "Copiez l'adresse de la page depuis la barre du navigateur.",
         variant: "destructive",
       });
     }
+    return result;
   };
 
   const handleShowPhoneNumber = async () => {
@@ -217,6 +196,7 @@ export const useListingDetailController = (listing: any) => {
   };
 
   const formatPhoneNumber = (phone: string) => {
+    if (!phone) return "";
     const cleanPhone = phone.replace(/\D/g, "");
     if (cleanPhone.startsWith("226") && cleanPhone.length === 11) {
       const number = cleanPhone.substring(3);
@@ -238,15 +218,18 @@ export const useListingDetailController = (listing: any) => {
   };
 
   const handleOpenWhatsApp = () => {
-    const whatsappNumber = (listing.contact_whatsapp || listing.contact_phone || listing.profiles?.phone).replace(/\D/g, "");
+    const raw = listing.contact_whatsapp || listing.contact_phone || listing.profiles?.phone;
+    if (!raw) return;
+    const whatsappNumber = raw.replace(/\D/g, "");
     const message = encodeURIComponent(`Bonjour, je suis intéressé(e) par votre annonce "${listing.title}" sur FasoMarket.`);
     window.open(`https://wa.me/${whatsappNumber}?text=${message}`, "_blank");
   };
 
-  const displayListingsCount = (() => {
-    if (profileLoading || listingsLoading) return "...";
-    return (sellerProfile?.total_listings || activeListingsCount).toString();
-  })();
+  // Nombre exact d'annonces actives (requête count de useSellerProfile),
+  // null tant qu'il n'est pas connu : aucun chiffre affiché au hasard.
+  const activeListingsCount: number | null = sellerProfile
+    ? sellerProfile.active_listings
+    : null;
 
   return {
     user,
@@ -257,23 +240,19 @@ export const useListingDetailController = (listing: any) => {
     currentImageIndex,
     isChatModalOpen,
     isGuestMessageModalOpen,
-    isShareModalOpen,
-    isImageViewerOpen,
     showPhoneNumber,
     phoneLoading,
     guestMessageData,
-    displayListingsCount,
+    sellerLoading: profileLoading,
+    activeListingsCount,
     setCurrentImageIndex,
     setIsChatModalOpen,
     setIsGuestMessageModalOpen,
-    setIsShareModalOpen,
-    setIsImageViewerOpen,
     setShowPhoneNumber,
     setGuestMessageData,
     handleViewFullProfile,
     handleFavoriteToggle,
     handleShare,
-    copyToClipboard,
     handleShowPhoneNumber,
     handleSendMessageClick,
     handleSendGuestMessage,

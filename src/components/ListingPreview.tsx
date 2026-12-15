@@ -1,15 +1,8 @@
-import { useState } from "react";
-import { X, Heart, Share2, Phone, MapPin, Eye, Clock, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, MapPin, Phone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
-import { AspectRatio } from "@/components/ui/aspect-ratio";
-import { SmartImage, useImageVariants } from "@/components/ui/SmartImage";
-import { formatPrice } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
-// Interface pour les données du formulaire qui seront passées au composant
 interface FormDataForPreview {
   title: string;
   description: string;
@@ -18,308 +11,232 @@ interface FormDataForPreview {
   location: string;
   condition: "new" | "used";
   phone: string;
-  imageUrls: string[]; // URLs temporaires des images prévisualisées
+  imageUrls: string[];
 }
 
 interface ListingPreviewProps {
   formData: FormDataForPreview;
   isOpen: boolean;
   onClose: () => void;
-  userFullName?: string; // Nom de l'utilisateur connecté pour l'affichage
+  userFullName?: string;
 }
 
-const ListingPreview = ({ formData, isOpen, onClose, userFullName = "Vous" }: ListingPreviewProps) => {
+/**
+ * Aperçu plein écran de l'annonce telle que la verront les acheteurs (V4).
+ * Aucune donnée inventée : seuls les champs saisis sont affichés.
+ */
+const ListingPreview = ({ formData, isOpen, onClose, userFullName }: ListingPreviewProps) => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [phoneRevealed, setPhoneRevealed] = useState(false);
-  const { ensureImageVariants } = useImageVariants();
 
-  // Si le modal n'est pas ouvert, ne rien afficher
+  const images = formData.imageUrls;
+  const safeIndex = Math.min(currentImageIndex, Math.max(images.length - 1, 0));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPhoneRevealed(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  // Utilisation des images du formulaire ou image placeholder si aucune
-  const displayImages = formData.imageUrls.length > 0 
-    ? formData.imageUrls 
-    : ['/placeholder.svg'];
-
-  // Formatage du prix avec la devise locale
-  const formatPrice = (priceString: string) => {
-    const price = parseFloat(priceString);
-    return isNaN(price) ? "Prix à définir" : `${price.toLocaleString()} XOF`;
-  };
-
-  // Détermination du badge de condition
-  const getConditionBadge = () => {
-    return formData.condition === 'new' ? (
-      <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Neuf</Badge>
-    ) : (
-      <Badge variant="outline">Occasion</Badge>
-    );
-  };
-
-  // Optimisation des images pour l'affichage - convertir en variants si possible
-  const getOptimizedImageSrc = (imageUrl: string) => {
-    return ensureImageVariants(imageUrl);
-  };
+  const price = Number(formData.price);
+  const hasPrice = formData.price.trim() !== "" && Number.isFinite(price) && price > 0;
 
   return (
-    <div className="fixed inset-0 bg-background/95 backdrop-blur-sm z-50 overflow-y-auto">
-      <div className="min-h-full p-4">
-        {/* Header avec indication claire qu'il s'agit d'un aperçu */}
-        <div className="flex justify-between items-center mb-6 sticky top-0 bg-background/95 backdrop-blur-sm py-4 z-10">
-          <div>
-            <h1 className="text-2xl font-heading font-bold">Aperçu de votre annonce</h1>
-            <p className="text-sm text-muted-foreground">
-              Voici comment votre annonce apparaîtra aux acheteurs
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-background"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Aperçu de votre annonce"
+    >
+      <div className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur-sm">
+        <div className="container mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-section font-semibold text-foreground">
+              Aperçu de votre annonce
+            </h2>
+            <p className="text-meta text-muted-foreground">
+              Voici comment elle apparaîtra aux acheteurs.
             </p>
           </div>
           <Button
-            variant="ghost"
-            size="icon"
+            type="button"
+            variant="outline"
             onClick={onClose}
-            className="focus-ring"
+            className="h-11 shrink-0 font-semibold"
           >
-            <X className="h-6 w-6" />
+            <X className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+            Fermer l'aperçu
           </Button>
         </div>
-
-        <div className="max-w-6xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            
-            {/* Section principale - Informations de l'annonce */}
-            <div className="lg:col-span-2 space-y-6">
-              
-              {/* Galerie d'images avec navigation optimisée */}
-              <Card>
-                <CardContent className="p-0">
-                  <div className="relative">
-                    <AspectRatio ratio={4/3} className="overflow-hidden rounded-lg">
-                      <SmartImage
-                        src={getOptimizedImageSrc(displayImages[currentImageIndex])}
-                        alt={formData.title || "Aperçu de l'annonce"}
-                        context="detail"
-                        className="w-full h-full"
-                        objectFit="cover"
-                        lazy={false} // Image principale non lazy pour l'aperçu
-                        quality="high"
-                        showLoadingState={true}
-                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 66vw, 50vw"
-                      />
-                    </AspectRatio>
-                    
-                    {/* Indicateurs de navigation si plusieurs images */}
-                    {displayImages.length > 1 && (
-                      <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
-                        <div className="flex gap-2 bg-black/50 rounded-full px-3 py-1">
-                          {displayImages.map((_, index) => (
-                            <button
-                              key={index}
-                              onClick={() => setCurrentImageIndex(index)}
-                              className={`w-2 h-2 rounded-full transition-colors ${
-                                index === currentImageIndex ? 'bg-white' : 'bg-white/50'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Miniatures si plusieurs images - optimisées avec SmartImage */}
-                  {displayImages.length > 1 && (
-                    <div className="p-4">
-                      <div className="grid grid-cols-4 gap-2">
-                        {displayImages.slice(0, 4).map((image, index) => (
-                          <button
-                            key={index}
-                            onClick={() => setCurrentImageIndex(index)}
-                            className={`relative aspect-square overflow-hidden rounded-lg border-2 transition-all ${
-                              index === currentImageIndex 
-                                ? 'border-primary shadow-lg' 
-                                : 'border-transparent hover:border-muted-foreground'
-                            }`}
-                          >
-                            <SmartImage
-                              src={getOptimizedImageSrc(image)}
-                              alt={`Aperçu ${index + 1}`}
-                              context="thumbnail"
-                              className="w-full h-full"
-                              objectFit="cover"
-                              lazy={true}
-                              quality="medium"
-                              showLoadingState={false} // Pas de loading state pour les miniatures
-                            />
-                            {index === 3 && displayImages.length > 4 && (
-                              <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white font-semibold text-sm">
-                                +{displayImages.length - 4}
-                              </div>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Informations détaillées de l'annonce */}
-              <Card>
-                <CardContent className="p-6">
-                  <div className="space-y-4">
-                    
-                    {/* Titre et actions rapides */}
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h2 className="text-2xl lg:text-3xl font-bold text-foreground mb-2">
-                          {formData.title || "Titre de votre annonce"}
-                        </h2>
-                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                          <div className="flex items-center gap-1">
-                            <Clock className="h-4 w-4" />
-                            Maintenant
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Eye className="h-4 w-4" />
-                            0 vue
-                          </div>
-                        </div>
-                      </div>
-                      
-                      {/* Boutons d'action (désactivés en aperçu) */}
-                      <div className="flex gap-2 flex-shrink-0">
-                        <Button variant="outline" size="icon" disabled>
-                          <Heart className="h-4 w-4" />
-                        </Button>
-                        <Button variant="outline" size="icon" disabled>
-                          <Share2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Prix avec mise en évidence */}
-                    <div className="text-3xl font-bold text-primary">
-                      {formatPrice(formData.price)}
-                    </div>
-
-                    {/* Badges informatifs */}
-                    <div className="flex items-center gap-4 flex-wrap">
-                      <Badge variant="secondary">
-                        {formData.category || "Catégorie"}
-                      </Badge>
-                      {formData.condition && getConditionBadge()}
-                      <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                        <MapPin className="h-4 w-4" />
-                        {formData.location || "Localisation"}
-                      </div>
-                    </div>
-
-                    {/* Description complète */}
-                    <div className="border-t pt-4">
-                      <h3 className="font-semibold mb-2">Description</h3>
-                      <p className="text-muted-foreground whitespace-pre-wrap">
-                        {formData.description || "Aucune description fournie."}
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Sidebar - Contact et informations complémentaires */}
-            <div className="space-y-6">
-              
-              {/* Section vendeur */}
-              <Card>
-                <CardContent className="p-6">
-                  <h3 className="font-semibold mb-4 flex items-center gap-2">
-                    <User className="h-5 w-5" />
-                    Vendeur
-                  </h3>
-                  
-                  <div className="flex items-center gap-3 mb-4">
-                    <Avatar className="h-12 w-12">
-                      <AvatarFallback>
-                        {userFullName.charAt(0).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <h4 className="font-semibold">{userFullName}</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Nouveau membre
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Section contact */}
-              <Card>
-                <CardContent className="p-6">
-                  <h3 className="font-semibold mb-4">Contact</h3>
-                  
-                  <div className="space-y-3">
-                    {!phoneRevealed ? (
-                      <Button
-                        className="w-full"
-                        onClick={() => setPhoneRevealed(true)}
-                        disabled={!formData.phone}
-                      >
-                        <Phone className="h-4 w-4 mr-2" />
-                        {formData.phone ? "Afficher le numéro" : "Numéro non renseigné"}
-                      </Button>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
-                          <div className="flex items-center gap-2">
-                            <Phone className="h-4 w-4" />
-                            <span className="font-mono">
-                              {formData.phone || "Numéro manquant"}
-                            </span>
-                          </div>
-                        </div>
-                        <Button className="w-full" disabled>
-                          <Phone className="h-4 w-4 mr-2" />
-                          Appeler
-                        </Button>
-                      </div>
-                    )}
-                    
-                    <Button variant="outline" className="w-full" disabled>
-                      Envoyer un message
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Conseils de sécurité */}
-              <Card>
-                <CardContent className="p-6">
-                  <h3 className="font-semibold mb-4">Conseils de sécurité</h3>
-                  <ul className="text-sm text-muted-foreground space-y-2">
-                    <li>• Rencontrez le vendeur dans un lieu public</li>
-                    <li>• Vérifiez l'article avant de payer</li>
-                    <li>• Ne payez jamais à l'avance</li>
-                    <li>• Signaler les annonces suspectes</li>
-                  </ul>
-                </CardContent>
-              </Card>
-
-              {/* Actions d'aperçu */}
-              <Card>
-                <CardContent className="p-6">
-                  <div className="space-y-3">
-                    <Button onClick={onClose} variant="outline" className="w-full">
-                      Retour au formulaire
-                    </Button>
-                    <p className="text-xs text-muted-foreground text-center">
-                      Ceci est un aperçu. Publiez votre annonce pour la rendre visible.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        </div>
       </div>
+
+      <main className="container mx-auto max-w-5xl px-4 py-6">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="space-y-6">
+            {/* Galerie */}
+            <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+              <div className="relative aspect-[4/3] bg-muted">
+                {images.length > 0 ? (
+                  <img
+                    src={images[safeIndex]}
+                    alt={formData.title.trim() || "Photo de l'annonce"}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-meta text-muted-foreground">
+                    Aucune photo pour le moment
+                  </div>
+                )}
+                {images.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Photo précédente"
+                      onClick={() =>
+                        setCurrentImageIndex((safeIndex - 1 + images.length) % images.length)
+                      }
+                      className="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-card/95 text-foreground shadow-sm"
+                    >
+                      <ChevronLeft className="h-5 w-5" strokeWidth={2} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Photo suivante"
+                      onClick={() => setCurrentImageIndex((safeIndex + 1) % images.length)}
+                      className="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-card/95 text-foreground shadow-sm"
+                    >
+                      <ChevronRight className="h-5 w-5" strokeWidth={2} />
+                    </button>
+                    <span className="tnum absolute bottom-2 right-2 rounded bg-pine/85 px-1.5 py-0.5 text-caption font-medium text-pine-foreground">
+                      {safeIndex + 1}/{images.length}
+                    </span>
+                  </>
+                )}
+              </div>
+              {images.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto p-3 scrollbar-none">
+                  {images.map((image, index) => (
+                    <button
+                      key={`${image}-${index}`}
+                      type="button"
+                      onClick={() => setCurrentImageIndex(index)}
+                      aria-label={`Voir la photo ${index + 1}`}
+                      className={cn(
+                        "h-16 w-16 shrink-0 overflow-hidden rounded-md border-2",
+                        index === safeIndex ? "border-primary" : "border-transparent",
+                      )}
+                    >
+                      <img src={image} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Détails */}
+            <section className="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+              <p className="tnum text-page font-bold text-foreground">
+                {hasPrice ? (
+                  <>
+                    {price.toLocaleString("fr-FR").replace(/,/g, " ")}{" "}
+                    <span className="text-meta font-medium text-muted-foreground">F CFA</span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Prix à indiquer</span>
+                )}
+              </p>
+              <h3 className="mt-1 text-section font-semibold text-foreground">
+                {formData.title.trim() || "Titre de votre annonce"}
+              </h3>
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {formData.location.trim() || "Ville à indiquer"}
+                </span>
+                {formData.category && <span>{formData.category}</span>}
+                <span>{formData.condition === "new" ? "Neuf" : "Occasion"}</span>
+              </p>
+              <div className="mt-5 border-t border-border pt-4">
+                <h4 className="mb-1.5 text-ui font-semibold text-foreground">Description</h4>
+                <p className="whitespace-pre-wrap text-body text-muted-foreground">
+                  {formData.description.trim() || "Aucune description pour le moment."}
+                </p>
+              </div>
+            </section>
+          </div>
+
+          {/* Vendeur et contact */}
+          <aside className="space-y-4 lg:sticky lg:top-24">
+            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+              <h4 className="section-rule mb-3 text-ui font-semibold text-foreground">Vendeur</h4>
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-pine text-body font-bold text-pine-foreground"
+                >
+                  {(userFullName?.trim().charAt(0) || "V").toUpperCase()}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-body font-semibold text-foreground">
+                    {userFullName?.trim() || "Vous"}
+                  </p>
+                  {formData.location.trim() && (
+                    <p className="truncate text-meta text-muted-foreground">
+                      {formData.location.trim()}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-4">
+                {formData.phone.trim() ? (
+                  phoneRevealed ? (
+                    <p className="tnum flex h-11 items-center justify-center gap-2 rounded-md border border-border bg-muted/50 text-body font-semibold text-foreground">
+                      <Phone className="h-4 w-4" strokeWidth={1.75} />
+                      {formData.phone.trim()}
+                    </p>
+                  ) : (
+                    <Button
+                      type="button"
+                      className="h-11 w-full font-semibold"
+                      onClick={() => setPhoneRevealed(true)}
+                    >
+                      <Phone className="mr-2 h-4 w-4" strokeWidth={1.75} />
+                      Afficher le numéro
+                    </Button>
+                  )
+                ) : (
+                  <p className="text-meta text-muted-foreground">Numéro non renseigné.</p>
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+              <h4 className="mb-2 text-ui font-semibold text-foreground">Conseils de sécurité</h4>
+              <ul className="list-disc space-y-1 pl-4 text-meta text-muted-foreground">
+                <li>Rencontrez l'acheteur dans un lieu public.</li>
+                <li>Vérifiez le paiement avant de remettre l'article.</li>
+                <li>Ne partagez jamais vos codes de paiement mobile.</li>
+              </ul>
+            </section>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="h-11 w-full font-semibold"
+            >
+              Retour au formulaire
+            </Button>
+          </aside>
+        </div>
+      </main>
     </div>
   );
 };

@@ -1,161 +1,93 @@
-import { Building, Users, FileText, Shield, Gavel } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Header } from "@/components/Header";
-import { Footer } from "@/components/Footer";
+import {
+  StaticContactLines,
+  StaticList,
+  StaticPage,
+  StaticSection,
+} from "@/components/account/StaticPage";
 
-const LegalNotice = () => {
-  return (
-    <div className="min-h-screen bg-background">
-      <Header />
-      
-      <main className="container mx-auto px-3 sm:px-4 py-6 sm:py-12">
-        <div className="max-w-3xl mx-auto">
-          {/* En-tête optimisé mobile */}
-          <div className="text-center mb-8 sm:mb-12">
-            <h1 className="text-2xl sm:text-4xl font-heading font-bold mb-3 sm:mb-4 leading-tight">
-              Mentions Légales
-            </h1>
-            <p className="text-muted-foreground text-base sm:text-lg px-2">
-              Informations légales concernant FasoMarket
-            </p>
-          </div>
+/**
+ * Mentions légales (V4) : contenu existant conservé tel quel,
+ * mise en page lisible. Note : l'email ci-dessous (contact@fasomarket.com)
+ * diffère de celui affiché dans le pied de page (contact@fasomarket.bf) ;
+ * l'harmonisation relève d'une décision de l'éditeur, pas de la refonte.
+ */
+const LegalNotice = () => (
+  <StaticPage
+    title="Mentions légales"
+    intro="Informations légales concernant FasoMarket."
+    meta="Dernière mise à jour : septembre 2025. Ces mentions évoluent avec le développement du projet."
+  >
+    <StaticSection title="Éditeur du site">
+      <StaticContactLines
+        lines={[
+          { label: "Nom du projet", value: "FasoMarket" },
+          { label: "Statut", value: "Projet en développement" },
+          {
+            label: "Email",
+            value: "contact@fasomarket.com",
+            href: "mailto:contact@fasomarket.com",
+          },
+          { label: "Localisation", value: "Koudougou, Burkina Faso" },
+        ]}
+      />
+    </StaticSection>
 
-          <div className="space-y-4 sm:space-y-6">
-            
-            {/* Section Contact */}
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3 sm:pb-4">
-                <CardTitle className="flex items-center text-lg sm:text-xl">
-                  <Building className="mr-2 h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                  <span>Éditeur du Site</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 sm:space-y-4">
-                <div>
-                  <h3 className="font-semibold mb-1 text-sm sm:text-base">Nom du projet :</h3>
-                  <p className="text-muted-foreground text-sm sm:text-base">FasoMarket</p>
-                </div>
-                
-                <div>
-                  <h3 className="font-semibold mb-1 text-sm sm:text-base">Statut :</h3>
-                  <p className="text-muted-foreground text-sm sm:text-base">
-                    Projet en développement
-                  </p>
-                </div>
-                
-                <div>
-                  <h3 className="font-semibold mb-1 text-sm sm:text-base">Contact :</h3>
-                  <p className="text-muted-foreground text-sm sm:text-base">
-                    Email : contact@fasomarket.com<br />
-                    Localisation : Koudougou, Burkina Faso
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+    <StaticSection title="Hébergement">
+      <p>
+        Le site est hébergé par <strong>Supabase Inc.</strong>, 970 Toa Payoh
+        North #07-04, Singapore 318992.
+      </p>
+      <p>
+        Site web :{" "}
+        <a
+          href="https://supabase.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          supabase.com
+        </a>
+      </p>
+    </StaticSection>
 
-            {/* Hébergement - Information technique importante */}
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3 sm:pb-4">
-                <CardTitle className="flex items-center text-lg sm:text-xl">
-                  <Gavel className="mr-2 h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                  <span>Hébergement</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div>
-                  <h3 className="font-semibold mb-2 text-sm sm:text-base">Hébergeur du site :</h3>
-                  <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-                    Supabase Inc.<br />
-                    970 Toa Payoh North #07-04<br />
-                    Singapore 318992<br />
-                    <span className="inline-block mt-2">
-                      Site web : <a href="https://supabase.com" className="text-primary underline">supabase.com</a>
-                    </span>
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+    <StaticSection title="Propriété intellectuelle">
+      <p>
+        Le contenu de ce site (design, textes, logos, fonctionnalités) est
+        protégé par le droit de la propriété intellectuelle.
+      </p>
+      <p>
+        Toute reproduction ou utilisation non autorisée est interdite sans
+        accord préalable.
+      </p>
+    </StaticSection>
 
-            {/* Propriété Intellectuelle - Simplifié */}
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3 sm:pb-4">
-                <CardTitle className="flex items-center text-lg sm:text-xl">
-                  <FileText className="mr-2 h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                  <span>Propriété Intellectuelle</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 sm:space-y-4">
-                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-                  Le contenu de ce site (design, textes, logos, fonctionnalités) est protégé par le droit de la propriété intellectuelle.
-                </p>
-                
-                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-                  Toute reproduction ou utilisation non autorisée est interdite sans accord préalable.
-                </p>
-              </CardContent>
-            </Card>
+    <StaticSection title="Limitation de responsabilité">
+      <p>
+        FasoMarket fonctionne comme une plateforme permettant aux utilisateurs
+        de publier des annonces. Nous ne sommes pas responsables de :
+      </p>
+      <StaticList
+        items={[
+          "La véracité des annonces publiées",
+          "Les transactions entre utilisateurs",
+          "La qualité des biens et services proposés",
+          "Les litiges entre acheteurs et vendeurs",
+        ]}
+      />
+      <p>
+        FasoMarket est une nouvelle plateforme qui développe continuellement
+        ses services pour mieux servir la communauté burkinabè.
+      </p>
+    </StaticSection>
 
-            {/* Responsabilité - Essentiel pour une marketplace */}
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3 sm:pb-4">
-                <CardTitle className="flex items-center text-lg sm:text-xl">
-                  <Shield className="mr-2 h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0" />
-                  <span>Limitation de Responsabilité</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 sm:space-y-4">
-                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-                  FasoMarket fonctionne comme une plateforme permettant aux utilisateurs de publier des annonces.
-                </p>
-                
-                <div>
-                  <h3 className="font-semibold mb-2 text-sm sm:text-base">Nous ne sommes pas responsables de :</h3>
-                  <div className="space-y-1 text-muted-foreground text-sm sm:text-base">
-                    <p>• La véracité des annonces publiées</p>
-                    <p>• Les transactions entre utilisateurs</p>
-                    <p>• La qualité des biens et services proposés</p>
-                    <p>• Les litiges entre acheteurs et vendeurs</p>
-                  </div>
-                </div>
-                
-                <div className="bg-blue-50 dark:bg-blue-950/20 p-3 sm:p-4 rounded-lg mt-4">
-                  <p className="text-blue-800 dark:text-blue-200 text-sm leading-relaxed">
-                    <strong>À savoir :</strong> FasoMarket est une nouvelle plateforme qui développe continuellement ses services pour mieux servir la communauté burkinabè.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Droit applicable - Simplifié */}
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3 sm:pb-4">
-                <CardTitle className="text-lg sm:text-xl">Droit Applicable</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-                  Ces mentions légales sont régies par le droit burkinabè. 
-                  En cas de litige, les tribunaux de Ouagadougou seront compétents après tentative de règlement amiable.
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* Mise à jour */}
-            <Card className="shadow-sm bg-muted/30">
-              <CardContent className="pt-4 sm:pt-6">
-                <p className="text-muted-foreground text-xs sm:text-sm text-center">
-                  Dernière mise à jour : Septembre 2025<br />
-                  Ces mentions évoluent avec le développement du projet.
-                </p>
-              </CardContent>
-            </Card>
-            
-          </div>
-        </div>
-      </main>
-
-      <Footer />
-    </div>
-  );
-};
+    <StaticSection title="Droit applicable">
+      <p>
+        Ces mentions légales sont régies par le droit burkinabè. En cas de
+        litige, les tribunaux de Ouagadougou seront compétents après tentative
+        de règlement amiable.
+      </p>
+    </StaticSection>
+  </StaticPage>
+);
 
 export default LegalNotice;

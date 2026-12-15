@@ -1,13 +1,13 @@
 {
   "name": "FasoMarket",
   "short_name": "FasoMarket",
-  "description": "Acheter et vendre localement au Burkina Faso.",
+  "description": "Petites annonces au Burkina Faso.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0f766e",
+  "background_color": "#faf6ee",
+  "theme_color": "#0b5d3b",
   "orientation": "portrait",
   "icons": [
     {
@@ -25,6 +25,47 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Publier une annonce",
+      "short_name": "Publier",
+      "description": "Déposer une nouvelle annonce.",
+      "url": "/publish",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Mes messages",
+      "short_name": "Messages",
+      "description": "Ouvrir vos conversations.",
+      "url": "/messages",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Mes favoris",
+      "short_name": "Favoris",
+      "description": "Retrouver vos annonces favorites.",
+      "url": "/favorites",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

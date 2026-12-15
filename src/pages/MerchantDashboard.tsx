@@ -1,55 +1,97 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronRight,
+  Download,
+  Edit,
+  Eye,
+  Mail,
+  MapPin,
+  MessageCircle,
+  MoreVertical,
+  Package,
+  Phone,
+  Plus,
+  Send,
+  Settings,
+  Trash2,
+  User,
+} from "lucide-react";
+import { Header } from "@/components/Header";
+import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import ListingCard from "@/components/listings/ListingCard";
 import OwnerListingCard from "@/components/listings/OwnerListingCard";
-import { formatPrice } from "@/lib/utils";
-import { 
-  Plus, Eye, Edit, Trash2, Package, MessageCircle, Settings, 
-  Star, Calendar, Phone, Mail, MapPin, AlertCircle, CheckCircle2, 
-  Clock, PauseCircle, XCircle, Send, ArrowLeft, Menu, MoreVertical
-} from "lucide-react";
+import {
+  ProfileSkeleton,
+  ProfileStars,
+  profileMemberSince,
+  profileToListing,
+} from "@/components/account/ProfileShared";
+import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthContext } from "@/contexts/AuthContext";
-import { Header } from "@/components/Header";
-
-
-// Import de tous les hooks nécessaires 
 import { useSellerListings } from "@/hooks/useSellerListings";
 import { useSellerProfile } from "@/hooks/useSellerProfile";
-import { useSellerReviews } from "@/hooks/useSellerReviews";
 import { useCreateListing } from "@/hooks/useListings";
 import { useConversations } from "@/hooks/useConversations";
+// V5 zone 4 : statistiques avancées + export CSV
+import {
+  aggregateSellerStats, downloadListingsCsv, type SellerStatListing,
+} from "@/lib/sellerStats";
 
+const STATUS_LABELS: Record<string, { label: string; className: string }> = {
+  active: { label: "Active", className: "border-primary/25 bg-primary/10 text-primary" },
+  sold: { label: "Vendue", className: "border-border bg-secondary text-secondary-foreground" },
+  expired: { label: "Expirée", className: "border-destructive/25 bg-destructive/10 text-destructive" },
+  suspended: { label: "Suspendue", className: "border-destructive/25 bg-destructive/10 text-destructive" },
+};
+
+/**
+ * Tableau de bord marchand (V4). Réponses d'abord, toutes réelles :
+ * compteurs d'annonces via useSellerProfile (requêtes count), vues
+ * additionnées depuis views_count, messages non lus depuis les
+ * conversations, note depuis la table reviews.
+ * Corrections par rapport à l'existant : les annonces sont chargées
+ * avec status "all" (avant : actives seulement, donc « total » faux),
+ * le libellé « 30 derniers jours » (données totales) a été retiré,
+ * et le lien Paramètres pointe vers /my-profile (avant : /profile,
+ * route inexistante). Aucun graphique simulé : les barres affichent
+ * les vues réelles par annonce et la répartition réelle par statut.
+ */
 const MerchantDashboard = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user, loading: authLoading } = useAuthContext();
-  
-  // États locaux pour la gestion de l'interface 
+
   const [selectedTab, setSelectedTab] = useState("overview");
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState("");
-  
-  // État pour la navigation mobile
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  // Utilisation de tous les hooks avec gestion d'erreur appropriée 
-  const { 
-    listings, 
-    loading: listingsLoading, 
+  const {
+    listings,
+    loading: listingsLoading,
     error: listingsError,
-    refreshListings 
-  } = useSellerListings(user?.id || '', {
-    limit: 50,
-    sortBy: 'created_at',
-    sortOrder: 'desc'
+    refreshListings,
+  } = useSellerListings(user?.id || "", {
+    status: "all",
+    limit: 100,
+    sortBy: "created_at",
+    sortOrder: "desc",
   });
 
   const {
@@ -57,29 +99,19 @@ const MerchantDashboard = () => {
     stats: profileStats,
     loading: profileLoading,
     error: profileError,
-    refreshProfile
-  } = useSellerProfile(user?.id || '');
+  } = useSellerProfile(user?.id || "");
 
-  const {
-    stats: reviewsStats,
-    loading: reviewsLoading,
-    error: reviewsError
-  } = useSellerReviews(user?.id || '');
-
-  // Hook pour les opérations CRUD sur les annonces 
   const { deleteListing } = useCreateListing();
 
-  // Hook pour la messagerie unifiée 
   const {
     conversations,
     messages,
     loading: messagesLoading,
     fetchMessages,
     sendMessage,
-    markConversationAsRead
+    markConversationAsRead,
   } = useConversations();
 
-  // Vérification d'authentification 
   useEffect(() => {
     if (!authLoading && !user) {
       toast({
@@ -87,119 +119,98 @@ const MerchantDashboard = () => {
         description: "Vous devez être connecté pour accéder au tableau de bord.",
         variant: "destructive",
       });
-      navigate("/login");
+      navigate("/login", { state: { from: "/merchant-dashboard" } });
     }
   }, [user, authLoading, navigate, toast]);
 
-  // Fonction pour supprimer une annonce avec confirmation 
-  const handleDeleteListing = async (listingId: string, title: string) => {
-    const confirmed = window.confirm(
-      `Êtes-vous sûr de vouloir supprimer l'annonce "${title}" ?\n\nCette action est irréversible.`
+  const metrics = useMemo(() => {
+    const totalViews = listings.reduce((sum, l) => sum + (l.views_count || 0), 0);
+    const unreadMessages = conversations.reduce(
+      (sum, conv) => sum + (conv.unread_count || 0),
+      0
     );
-    
-    if (confirmed) {
-      const success = await deleteListing(listingId);
-      if (success) {
-        toast({
-          title: "Annonce supprimée",
-          description: "L'annonce a été supprimée avec succès.",
-        });
-        refreshListings();
-      } else {
-        toast({
-          title: "Erreur",
-          description: "Impossible de supprimer l'annonce. Veuillez réessayer.",
-          variant: "destructive",
-        });
-      }
-    }
-  };
-
-  // Fonction pour obtenir le badge de statut approprié 
-  const getStatusBadge = (status: string) => {
-    const statusConfig = {
-      active: { 
-        variant: "default" as const, 
-        label: "Actif", 
-        icon: CheckCircle2,
-        className: "bg-green-500/10 text-green-500 border-green-500/20"
-      },
-      sold: { 
-        variant: "secondary" as const, 
-        label: "Vendu", 
-        icon: CheckCircle2,
-        className: "bg-blue-500/10 text-blue-500 border-blue-500/20"
-      },
-      paused: { 
-        variant: "secondary" as const, 
-        label: "En pause", 
-        icon: PauseCircle,
-        className: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20"
-      },
-      expired: { 
-        variant: "destructive" as const, 
-        label: "Expiré", 
-        icon: Clock,
-        className: "bg-orange-500/10 text-orange-500 border-orange-500/20"
-      },
-      suspended: { 
-        variant: "destructive" as const, 
-        label: "Suspendu", 
-        icon: XCircle,
-        className: "bg-red-500/10 text-red-500 border-red-500/20"
-      }
-    };
-
-    const config = statusConfig[status as keyof typeof statusConfig] || {
-      variant: "secondary" as const,
-      label: status,
-      icon: AlertCircle,
-      className: ""
-    };
-
-    const IconComponent = config.icon;
-
-    return (
-      <Badge className={config.className}>
-        <IconComponent className="w-3 h-3 mr-1" />
-        {config.label}
-      </Badge>
-    );
-  };
-
-  // Fonction pour formater les dates 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('fr-FR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    });
-  };
-
-  // Calcul des métriques du tableau de bord 
-  const getDashboardMetrics = () => {
-    const totalListings = listings.length;
-    const activeListings = listings.filter(l => l.status === 'active').length;
-    const totalViews = listings.reduce((acc, listing) => acc + (listing.views_count || 0), 0);
-    const unreadMessages = conversations.reduce((acc, conv) => acc + conv.unread_count, 0);
-    
     return {
-      totalListings,
-      activeListings,
+      totalListings: profileStats?.totalListings ?? listings.length,
+      activeListings:
+        profileStats?.activeListings ??
+        listings.filter((l) => l.status === "active").length,
+      soldListings:
+        profileStats?.soldListings ??
+        listings.filter((l) => l.status === "sold").length,
       totalViews,
       unreadMessages,
       totalConversations: conversations.length,
-      averageRating: reviewsStats?.averageRating || 0,
-      totalReviews: reviewsStats?.totalReviews || 0
+      averageRating: profile?.average_rating ?? 0,
+      totalReviews: profile?.total_reviews ?? 0,
     };
+  }, [listings, conversations, profileStats, profile]);
+
+  const statusBreakdown = useMemo(
+    () =>
+      (["active", "sold", "expired", "suspended"] as const).map((status) => ({
+        status,
+        label: STATUS_LABELS[status].label,
+        count: listings.filter((l) => l.status === status).length,
+      })),
+    [listings]
+  );
+
+  const topByViews = useMemo(
+    () =>
+      [...listings]
+        .filter((l) => (l.views_count || 0) > 0)
+        .sort((a, b) => (b.views_count || 0) - (a.views_count || 0))
+        .slice(0, 5),
+    [listings]
+  );
+  const maxViews = topByViews[0]?.views_count || 0;
+
+  /* V5 zone 4 : agrégations depuis les annonces déjà chargées (100 max).
+     Favoris : useSellerListings renvoie favorites_count codé à 0, ce n'est
+     pas un compteur réel — on passe null (inconnu), jamais ce 0. */
+  const statListings = useMemo<SellerStatListing[]>(
+    () =>
+      listings.map((listing) => ({
+        id: listing.id,
+        title: listing.title,
+        price: listing.price,
+        location: listing.location,
+        categoryName: listing.category_name,
+        status: listing.status,
+        views: listing.views_count || 0,
+        favorites: null,
+        createdAt: listing.created_at,
+      })),
+    [listings]
+  );
+  const sellerStats = useMemo(() => aggregateSellerStats(statListings), [statListings]);
+
+  const filteredListings =
+    statusFilter === "all"
+      ? listings
+      : listings.filter((l) => l.status === statusFilter);
+
+  const handleDeleteListing = async (listingId: string, title: string) => {
+    const confirmed = window.confirm(
+      `Supprimer l'annonce « ${title} » ?\n\nCette action est irréversible.`
+    );
+    if (!confirmed) return;
+    const success = await deleteListing(listingId);
+    if (success) {
+      toast({ title: "Annonce supprimée" });
+      refreshListings();
+    } else {
+      toast({
+        title: "Erreur",
+        description: "Impossible de supprimer l'annonce. Réessayez.",
+        variant: "destructive",
+      });
+    }
   };
 
-  const metrics = getDashboardMetrics();
-
-  // Fonctions pour la gestion des conversations 
   const handleSelectConversation = async (conversationId: string) => {
     setSelectedConversation(conversationId);
-    const conversation = conversations.find(c => c.id === conversationId);
+    const conversation = conversations.find((c) => c.id === conversationId);
     if (conversation) {
       await fetchMessages(conversation.listing_id, conversation.participant_id);
       await markConversationAsRead(conversation.listing_id, conversation.participant_id);
@@ -208,826 +219,815 @@ const MerchantDashboard = () => {
 
   const handleSendMessage = async () => {
     if (!newMessage.trim() || !selectedConversation) return;
-    
-    const conversation = conversations.find(c => c.id === selectedConversation);
-    if (!conversation || !conversation.participant_id) {
+    const conversation = conversations.find((c) => c.id === selectedConversation);
+    if (!conversation?.participant_id) {
       toast({
-        title: "Erreur",
-        description: "Impossible d'envoyer un message à un invité depuis cette interface",
-        variant: "destructive"
+        title: "Envoi impossible",
+        description: "Impossible d'envoyer un message à un invité depuis cette interface.",
+        variant: "destructive",
       });
       return;
     }
-
     const success = await sendMessage(
       conversation.listing_id,
       conversation.participant_id,
-      newMessage
+      newMessage.trim()
     );
-
-    if (success) {
-      setNewMessage("");
-    }
+    if (success) setNewMessage("");
   };
 
   const formatMessageDate = (dateString: string) => {
     const date = new Date(dateString);
-    const now = new Date();
-    const diffInDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-    
+    const diffInDays = Math.floor(
+      (Date.now() - date.getTime()) / (1000 * 60 * 60 * 24)
+    );
     if (diffInDays === 0) {
-      return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    } else if (diffInDays === 1) {
-      return 'Hier ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    } else if (diffInDays < 7) {
-      return date.toLocaleDateString('fr-FR', { weekday: 'long' });
-    } else {
-      return date.toLocaleDateString('fr-FR');
+      return date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     }
+    if (diffInDays === 1) {
+      return `Hier ${date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+    }
+    return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   };
 
-  const getActionMenuItems = (listing: any) => (
-    <DropdownMenuContent align="end">
-      <DropdownMenuItem onClick={() => navigate(`/listing/${listing.id}`)}>
-        <Eye className="mr-2 h-4 w-4" />
-        Voir
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => navigate(`/edit-listing/${listing.id}`)}>
-        <Edit className="mr-2 h-4 w-4" />
-        Modifier
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        onClick={() => handleDeleteListing(listing.id, listing.title)}
-        className="text-red-600 focus:text-red-700"
-      >
-        <Trash2 className="mr-2 h-4 w-4" />
-        Supprimer
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  );
-
-  // Gestion des états de chargement 
   if (authLoading || profileLoading) {
     return (
-      <div className="min-h-screen bg-background">
+      <div className="flex min-h-screen flex-col bg-background">
         <Header />
-        <main className="container mx-auto px-4 py-8">
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-            <p className="text-muted-foreground">Chargement de votre tableau de bord...</p>
-          </div>
+        <main className="container mx-auto flex-1 px-4 py-6">
+          <ProfileSkeleton />
         </main>
-       
+        <Footer />
       </div>
     );
   }
 
-  // Gestion des erreurs d'authentification
-  if (!user) {
-    return null; 
-  }
+  if (!user) return null;
+
+  const memberSince = profileMemberSince(profile?.created_at);
+  const activeConversation = conversations.find((c) => c.id === selectedConversation);
+
+  const shortcuts = [
+    {
+      label: "Publier une annonce",
+      detail: "Photos, prix, ville",
+      onClick: () => navigate("/publish"),
+      amber: true,
+    },
+    {
+      label: "Mes annonces",
+      detail: `${metrics.activeListings} active${metrics.activeListings !== 1 ? "s" : ""} sur ${metrics.totalListings}`,
+      onClick: () => setSelectedTab("listings"),
+      amber: false,
+    },
+    {
+      label: "Messages",
+      detail:
+        metrics.unreadMessages > 0
+          ? `${metrics.unreadMessages} non lu${metrics.unreadMessages !== 1 ? "s" : ""}`
+          : "Aucun message non lu",
+      onClick: () => setSelectedTab("messages"),
+      amber: false,
+    },
+    {
+      label: "Mon profil",
+      detail: "Informations et sécurité",
+      onClick: () => navigate("/my-profile"),
+      amber: false,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="flex min-h-screen flex-col bg-background">
       <Header />
-      
-      <main className="container mx-auto px-4 py-8">
-        {/* En-tête avec informations du profil - ADAPTÉ POUR MOBILE */}
-        <div className="mb-6 md:mb-8">
-          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-            <div className="flex items-center space-x-4">
-              <Avatar className="h-12 w-12 md:h-16 md:w-16">
-                <AvatarImage src={profile?.avatar_url} />
-                <AvatarFallback className="text-sm md:text-lg">
-                  {profile?.full_name?.charAt(0) || user.email.charAt(0).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <h1 className="text-xl md:text-3xl font-bold text-foreground mb-1 md:mb-2 truncate">
-                  Bonjour, {profile?.full_name || 'Marchand'}
-                </h1>
-                <p className="text-sm md:text-base text-muted-foreground">
-                  Bienvenue sur votre tableau de bord FasoMarket
-                </p>
-                {profile?.bio && (
-                  <p className="text-xs md:text-sm text-muted-foreground mt-1 line-clamp-2">
-                    {profile.bio}
-                  </p>
+      <main className="container mx-auto flex-1 px-4 py-6 md:py-8">
+        {/* En-tête marchand */}
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar className="h-12 w-12 shrink-0 border border-border md:h-14 md:w-14">
+              <AvatarImage src={profile?.avatar_url || undefined} alt="" />
+              <AvatarFallback className="bg-primary font-bold text-primary-foreground">
+                {(profile?.full_name || user.email || "?").charAt(0).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <h1 className="break-words text-page font-bold text-foreground md:text-page-lg">
+                {profile?.full_name || "Tableau de bord marchand"}
+              </h1>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-meta text-muted-foreground">
+                {profile?.city && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {profile.city}
+                  </span>
+                )}
+                {profile?.phone && (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span className="tnum">{profile.phone}</span>
+                  </span>
+                )}
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <Mail className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="break-all">{user.email}</span>
+                </span>
+                {memberSince && (
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarDays className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {memberSince}
+                  </span>
                 )}
               </div>
             </div>
-            <Button onClick={() => navigate("/publish")} className="gap-2 w-full md:w-auto">
-              <Plus className="h-4 w-4" />
-              <span className="md:inline">Nouvelle Annonce</span>
-            </Button>
           </div>
-          
-          {/* Informations de contact - ADAPTÉES POUR MOBILE */}
-          {profile && (
-            <div className="flex flex-wrap items-center gap-3 md:gap-4 mt-4 text-xs md:text-sm text-muted-foreground">
-              {profile.phone && (
-                <div className="flex items-center gap-1">
-                  <Phone className="h-3 w-3 md:h-4 md:w-4" />
-                  <span className="truncate">{profile.phone}</span>
-                </div>
-              )}
-              <div className="flex items-center gap-1">
-                <Mail className="h-3 w-3 md:h-4 md:w-4" />
-                <span className="truncate">{user.email}</span>
-              </div>
-              {profile.city && (
-                <div className="flex items-center gap-1">
-                  <MapPin className="h-3 w-3 md:h-4 md:w-4" />
-                  <span className="truncate">{profile.city}</span>
-                </div>
-              )}
-              <div className="flex items-center gap-1">
-                <Calendar className="h-3 w-3 md:h-4 md:w-4" />
-                <span className="truncate">Membre depuis {formatDate(profile.created_at)}</span>
-              </div>
-            </div>
-          )}
+          <Button
+            variant="amber"
+            className="min-h-11 w-full sm:w-auto"
+            onClick={() => navigate("/publish")}
+          >
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            Publier une annonce
+          </Button>
         </div>
 
-        {/* Alertes d'erreur */}
-        {(listingsError || profileError || reviewsError) && (
-          <Alert className="mb-6">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              Une erreur s'est produite lors du chargement de certaines données. 
-              Veuillez rafraîchir la page ou contacter le support si le problème persiste.
+        {(listingsError || profileError) && (
+          <Alert variant="destructive" className="mt-5">
+            <AlertDescription className="text-body">
+              Certaines données n'ont pas pu être chargées. Rechargez la page ;
+              si le problème persiste, contactez le support.
             </AlertDescription>
           </Alert>
         )}
 
-        {/* Métriques principales */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-6 mb-6 md:mb-8">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs md:text-sm font-medium">Total Annonces</CardTitle>
-              <Package className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl md:text-2xl font-bold">{metrics.totalListings}</div>
-              <p className="text-xs text-muted-foreground">
-                {metrics.activeListings} active{metrics.activeListings !== 1 ? 's' : ''}
-              </p>
-            </CardContent>
-          </Card>
+        {/* Réponses d'abord */}
+        <dl className="mt-6 grid grid-cols-2 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-4 md:p-5">
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">
+              Annonces actives
+            </dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {metrics.activeListings}
+            </dd>
+            <dd className="text-meta text-muted-foreground">
+              sur {metrics.totalListings} publiée{metrics.totalListings !== 1 ? "s" : ""}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">
+              Vues de mes annonces
+            </dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {metrics.totalViews.toLocaleString("fr-FR")}
+            </dd>
+            <dd className="text-meta text-muted-foreground">
+              {metrics.totalListings > 0
+                ? `en moyenne ${Math.round(metrics.totalViews / Math.max(listings.length, 1)).toLocaleString("fr-FR")} par annonce`
+                : "aucune annonce"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">
+              Messages non lus
+            </dt>
+            <dd className="mt-0.5 flex items-center gap-2">
+              <span className="tnum text-section font-bold text-foreground">
+                {metrics.unreadMessages}
+              </span>
+              {metrics.unreadMessages > 0 && (
+                <span className="tnum rounded-full bg-amber px-2 py-0.5 text-caption font-bold text-amber-foreground">
+                  À lire
+                </span>
+              )}
+            </dd>
+            <dd className="text-meta text-muted-foreground">
+              {metrics.totalConversations} conversation
+              {metrics.totalConversations !== 1 ? "s" : ""} au total
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">Note moyenne</dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {metrics.totalReviews > 0
+                ? `${metrics.averageRating.toFixed(1).replace(".", ",")} / 5`
+                : "—"}
+            </dd>
+            <dd className="text-meta text-muted-foreground">
+              {metrics.totalReviews > 0
+                ? `${metrics.totalReviews} avis reçu${metrics.totalReviews !== 1 ? "s" : ""}`
+                : "aucun avis reçu"}
+            </dd>
+          </div>
+        </dl>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs md:text-sm font-medium">Vues Totales</CardTitle>
-              <Eye className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl md:text-2xl font-bold">{metrics.totalViews.toLocaleString()}</div>
-              <p className="text-xs text-muted-foreground">
-                Moyenne: {metrics.totalListings > 0 ? Math.round(metrics.totalViews / metrics.totalListings) : 0} par annonce
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="col-span-2 md:col-span-1">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs md:text-sm font-medium">Note Moyenne</CardTitle>
-              <Star className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl md:text-2xl font-bold">
-                {metrics.averageRating > 0 ? metrics.averageRating.toFixed(1) : '--'}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {metrics.totalReviews} avis reçu{metrics.totalReviews !== 1 ? 's' : ''}
-              </p>
-            </CardContent>
-          </Card>
+        {/* Raccourcis tâches */}
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {shortcuts.map((shortcut) => (
+            <button
+              key={shortcut.label}
+              type="button"
+              onClick={shortcut.onClick}
+              className={cn(
+                "min-h-11 rounded-lg border p-3.5 text-left transition-colors",
+                shortcut.amber
+                  ? "border-amber bg-amber text-amber-foreground hover:bg-amber-hover"
+                  : "border-border bg-card hover:border-foreground/30"
+              )}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-ui font-semibold">{shortcut.label}</span>
+                <ChevronRight className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              </span>
+              <span
+                className={cn(
+                  "tnum mt-0.5 block text-meta",
+                  shortcut.amber ? "text-amber-foreground/85" : "text-muted-foreground"
+                )}
+              >
+                {shortcut.detail}
+              </span>
+            </button>
+          ))}
         </div>
 
-        {/* Onglets du tableau de bord - ADAPTÉS POUR MOBILE */}
-        <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-6">
-          {/* Navigation par tabs adaptée mobile */}
-          <div className="relative">
-            <TabsList className="hidden md:grid w-full grid-cols-4">
-              <TabsTrigger value="overview">Vue d'ensemble</TabsTrigger>
-              <TabsTrigger value="listings">Mes Annonces ({metrics.totalListings})</TabsTrigger>
-              <TabsTrigger value="messages" className="relative">
-                Messages
-                {metrics.unreadMessages > 0 && (
-                  <Badge 
-                    variant="destructive" 
-                    className="absolute -top-2 -right-2 h-5 w-5 rounded-full p-0 text-xs"
-                  >
-                    {metrics.unreadMessages}
-                  </Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="settings">Paramètres</TabsTrigger>
-            </TabsList>
-
-            {/* Navigation mobile avec menu dropdown */}
-            <div className="md:hidden">
-              <div className="flex items-center justify-between p-3 border rounded-lg bg-card">
-                <div className="font-medium">
-                  {selectedTab === "overview" && "Vue d'ensemble"}
-                  {selectedTab === "listings" && `Mes Annonces (${metrics.totalListings})`}
-                  {selectedTab === "messages" && "Messages"}
-                  {selectedTab === "settings" && "Paramètres"}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                >
-                  <Menu className="h-4 w-4" />
-                </Button>
-              </div>
-              
-              {isMobileMenuOpen && (
-                <div className="absolute top-full left-0 right-0 z-10 mt-2 bg-card border rounded-lg shadow-lg">
-                  <div className="p-2 space-y-1">
-                    <Button
-                      variant={selectedTab === "overview" ? "default" : "ghost"}
-                      className="w-full justify-start"
-                      onClick={() => { setSelectedTab("overview"); setIsMobileMenuOpen(false); }}
-                    >
-                      Vue d'ensemble
-                    </Button>
-                    <Button
-                      variant={selectedTab === "listings" ? "default" : "ghost"}
-                      className="w-full justify-start"
-                      onClick={() => { setSelectedTab("listings"); setIsMobileMenuOpen(false); }}
-                    >
-                      Mes Annonces ({metrics.totalListings})
-                    </Button>
-                    <Button
-                      variant={selectedTab === "messages" ? "default" : "ghost"}
-                      className="w-full justify-start relative"
-                      onClick={() => { setSelectedTab("messages"); setIsMobileMenuOpen(false); }}
-                    >
-                      Messages
-                      {metrics.unreadMessages > 0 && (
-                        <Badge variant="destructive" className="ml-auto">
-                          {metrics.unreadMessages}
-                        </Badge>
-                      )}
-                    </Button>
-                    <Button
-                      variant={selectedTab === "settings" ? "default" : "ghost"}
-                      className="w-full justify-start"
-                      onClick={() => { setSelectedTab("settings"); setIsMobileMenuOpen(false); }}
-                    >
-                      Paramètres
-                    </Button>
-                  </div>
-                </div>
+        <Tabs value={selectedTab} onValueChange={setSelectedTab} className="mt-8">
+          <TabsList className="grid h-auto w-full grid-cols-4 bg-muted p-1">
+            <TabsTrigger value="overview" className="min-h-11 px-1 text-ui">
+              Aperçu
+            </TabsTrigger>
+            <TabsTrigger value="listings" className="tnum min-h-11 px-1 text-ui">
+              Annonces ({metrics.totalListings})
+            </TabsTrigger>
+            <TabsTrigger value="messages" className="min-h-11 px-1 text-ui">
+              Messages
+              {metrics.unreadMessages > 0 && (
+                <span className="tnum ml-1.5 rounded-full bg-amber px-1.5 py-0.5 text-caption font-bold text-amber-foreground">
+                  {metrics.unreadMessages}
+                </span>
               )}
-            </div>
-          </div>
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="min-h-11 px-1 text-ui">
+              Réglages
+            </TabsTrigger>
+          </TabsList>
 
-          {/* Onglet Vue d'ensemble avec SmartImage */}
-          <TabsContent value="overview" className="space-y-4 md:space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
-              {/* Dernières annonces avec SmartImage optimisé */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-base md:text-lg">Dernières Annonces</CardTitle>
-                    <Button variant="ghost" size="sm" onClick={() => setSelectedTab("listings")}>
-                      Voir tout
-                    </Button>
+          {/* Aperçu : graphiques réels + dernières annonces */}
+          <TabsContent value="overview" className="mt-6">
+            <div className="grid gap-8 lg:grid-cols-2">
+              <section aria-labelledby="merchant-views-title">
+                <h2
+                  id="merchant-views-title"
+                  className="section-rule text-section font-semibold text-foreground"
+                >
+                  Annonces les plus vues
+                </h2>
+                {listingsLoading && listings.length === 0 ? (
+                  <div className="mt-4 space-y-2">
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <div key={i} className="skeleton-pulse h-10 rounded-md bg-muted" />
+                    ))}
                   </div>
-                </CardHeader>
-                <CardContent>
-                  {listingsLoading ? (
-                    <div className="text-center py-4">
-                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-2"></div>
-                      <p className="text-sm text-muted-foreground">Chargement...</p>
-                    </div>
-                  ) : listings.length === 0 ? (
-                    <div className="text-center py-8">
-                      <Package className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                      <p className="text-sm text-muted-foreground mb-3">
-                        Aucune annonce pour le moment
-                      </p>
-                      <Button size="sm" onClick={() => navigate("/publish")}>
-                        Créer ma première annonce
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                      {listings.slice(0, 4).map((listing) => (
-                        <ListingCard
-                          key={listing.id}
-                          listing={listing}
-                          showCategory={true}
-                          showSeller={false}
-                          showViews={true}
-                          showFavorite={false}
-                          showFeatured={true}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Statistiques de performance */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base md:text-lg">Performance</CardTitle>
-                  <CardDescription>
-                    Vos statistiques des 30 derniers jours
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">Annonces actives</span>
-                      <span className="text-sm text-muted-foreground">
-                        {metrics.activeListings}/{metrics.totalListings}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">Vues totales</span>
-                      <span className="text-sm text-muted-foreground">
-                        {metrics.totalViews.toLocaleString()}
-                      </span>
-                    </div>
-                    {reviewsStats && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">Note moyenne</span>
-                        <div className="flex items-center space-x-1">
-                          <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
-                          <span className="text-sm text-muted-foreground">
-                            {reviewsStats.averageRating.toFixed(1)}
+                ) : topByViews.length === 0 ? (
+                  <p className="mt-4 text-body text-muted-foreground">
+                    {listings.length === 0
+                      ? "Aucune annonce pour le moment. Publiez votre première annonce pour commencer à recevoir des vues."
+                      : "Vos annonces n'ont pas encore reçu de vues."}
+                  </p>
+                ) : (
+                  <ul className="mt-4 space-y-3">
+                    {topByViews.map((listing) => (
+                      <li key={listing.id}>
+                        <div className="flex items-baseline justify-between gap-3">
+                          <Link
+                            to={`/listing/${listing.id}`}
+                            className="min-w-0 truncate text-ui font-medium text-foreground underline-offset-4 hover:underline"
+                          >
+                            {listing.title}
+                          </Link>
+                          <span className="tnum shrink-0 text-meta font-semibold text-foreground">
+                            {(listing.views_count || 0).toLocaleString("fr-FR")} vues
                           </span>
                         </div>
+                        <div
+                          className="mt-1 h-2 overflow-hidden rounded-full bg-muted"
+                          role="img"
+                          aria-label={`${listing.views_count} vues pour ${listing.title}`}
+                        >
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{
+                              width: `${maxViews > 0 ? Math.max(4, ((listing.views_count || 0) / maxViews) * 100) : 0}%`,
+                            }}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <h3 className="mt-8 text-ui font-semibold text-foreground">
+                  Répartition par statut
+                </h3>
+                <ul className="mt-3 space-y-2">
+                  {statusBreakdown.map((row) => (
+                    <li key={row.status} className="flex items-center gap-2 text-meta">
+                      <span className="w-20 shrink-0 font-medium text-foreground">
+                        {row.label}
+                      </span>
+                      <div
+                        className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
+                        role="img"
+                        aria-label={`${row.count} annonces ${row.label.toLowerCase()}`}
+                      >
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{
+                            width: `${listings.length > 0 ? (row.count / listings.length) * 100 : 0}%`,
+                          }}
+                        />
                       </div>
+                      <span className="tnum w-8 shrink-0 text-right text-muted-foreground">
+                        {row.count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {metrics.totalReviews > 0 && (
+                  <p className="mt-6 flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
+                    <ProfileStars rating={metrics.averageRating} />
+                    <span>
+                      Note moyenne{" "}
+                      <strong className="tnum font-semibold text-foreground">
+                        {metrics.averageRating.toFixed(1).replace(".", ",")} / 5
+                      </strong>{" "}
+                      sur {metrics.totalReviews} avis
+                    </span>
+                  </p>
+                )}
+              </section>
+
+              <section aria-labelledby="merchant-recent-title">
+                <div className="section-rule flex flex-wrap items-baseline justify-between gap-2">
+                  <h2
+                    id="merchant-recent-title"
+                    className="text-section font-semibold text-foreground"
+                  >
+                    Dernières annonces
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTab("listings")}
+                    className="min-h-11 text-ui font-medium text-foreground underline-offset-4 hover:underline"
+                  >
+                    Tout voir
+                  </button>
+                </div>
+                {listingsLoading && listings.length === 0 ? (
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <div key={i} className="skeleton-pulse aspect-[4/5] rounded-lg bg-muted" />
+                    ))}
+                  </div>
+                ) : listings.length === 0 ? (
+                  <div className="mt-4 rounded-lg border border-border bg-card p-6 text-center">
+                    <Package
+                      className="mx-auto h-8 w-8 text-muted-foreground"
+                      strokeWidth={1.5}
+                    />
+                    <p className="mt-3 font-semibold text-foreground">
+                      Aucune annonce pour le moment
+                    </p>
+                    <p className="mx-auto mt-1 max-w-sm text-body text-muted-foreground">
+                      Publiez un article avec des photos, un prix et votre ville.
+                    </p>
+                    <Button
+                      variant="amber"
+                      className="mt-4 min-h-11"
+                      onClick={() => navigate("/publish")}
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2} />
+                      Publier ma première annonce
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    {listings.slice(0, 4).map((listing) => (
+                      <ListingCard
+                        key={listing.id}
+                        listing={profileToListing(listing, profile)}
+                        showCategory
+                        showSeller={false}
+                        showViews
+                        showFavorite={false}
+                        className="card-lift"
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+            {/* V5 zone 4 : catégories, publications par mois, export CSV */}
+            {listings.length > 0 && (
+              <section aria-labelledby="merchant-stats-title" className="mt-10 rounded-lg border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="merchant-stats-title" className="section-rule text-section font-semibold text-foreground">
+                    Statistiques détaillées
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 font-semibold"
+                    onClick={() => downloadListingsCsv(statListings)}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+                    Exporter en CSV
+                  </Button>
+                </div>
+                <p className="tnum mt-2 text-meta text-muted-foreground">
+                  {sellerStats.total} annonce{sellerStats.total > 1 ? "s" : ""} ·{" "}
+                  {sellerStats.totalViews.toLocaleString("fr-FR")} vues
+                  {sellerStats.averageViews !== null &&
+                    ` (${sellerStats.averageViews.toLocaleString("fr-FR")} en moyenne par annonce)`}{" "}
+                  · {metrics.totalConversations} conversation{metrics.totalConversations !== 1 ? "s" : ""}
+                  {metrics.unreadMessages > 0 &&
+                    `, dont ${metrics.unreadMessages} message${metrics.unreadMessages !== 1 ? "s" : ""} non lu${metrics.unreadMessages !== 1 ? "s" : ""}`}
+                  . Le CSV contient une ligne par annonce ; la colonne favoris y est
+                  vide depuis cet écran (compteur non chargé ici, voir « Mes annonces »).
+                  {listings.length >= 100 &&
+                    " Seules les 100 annonces les plus récentes sont incluses."}
+                </p>
+                <div className="mt-5 grid gap-6 md:grid-cols-2">
+                  <div>
+                    <h3 className="text-ui font-semibold text-foreground">Répartition par catégorie</h3>
+                    <ul className="mt-3 space-y-2">
+                      {sellerStats.byCategory.map((row) => (
+                        <li key={row.categoryName} className="flex items-center gap-2 text-meta">
+                          <span className="w-28 shrink-0 truncate font-medium text-foreground">{row.categoryName}</span>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${row.count} annonces en ${row.categoryName}`}>
+                            <div className="h-full rounded-full bg-primary" style={{ width: `${sellerStats.total > 0 ? (row.count / sellerStats.total) * 100 : 0}%` }} />
+                          </div>
+                          <span className="tnum w-16 shrink-0 text-right text-muted-foreground">
+                            {row.count} · {row.views.toLocaleString("fr-FR")} vues
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-ui font-semibold text-foreground">Publications par mois</h3>
+                    {sellerStats.byMonth.length === 0 ? (
+                      <p className="mt-2 text-meta text-muted-foreground">Dates de publication indisponibles.</p>
+                    ) : (
+                      <ul className="mt-3 space-y-2">
+                        {sellerStats.byMonth.map((row) => (
+                          <li key={row.monthKey} className="flex items-center gap-2 text-meta">
+                            <span className="w-20 shrink-0 font-medium capitalize text-foreground">{row.label}</span>
+                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${row.count} annonces publiées en ${row.label}`}>
+                              <div
+                                className="h-full rounded-full bg-primary"
+                                style={{ width: `${Math.max(4, (row.count / Math.max(...sellerStats.byMonth.map((m) => m.count), 1)) * 100)}%` }}
+                              />
+                            </div>
+                            <span className="tnum w-8 shrink-0 text-right text-muted-foreground">{row.count}</span>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          {/* Onglet Mes Annonces avec SmartImage optimisé */}
-          <TabsContent value="listings" className="space-y-4 md:space-y-6">
-            <div className="flex flex-col gap-4 md:flex-row md:justify-between md:items-center">
-              <div>
-                <h2 className="text-lg md:text-xl font-semibold">Mes Annonces</h2>
-                <p className="text-sm text-muted-foreground">
-                  Gérez vos {metrics.totalListings} annonce{metrics.totalListings !== 1 ? 's' : ''}
-                </p>
-              </div>
-              <Button onClick={() => navigate("/publish")} className="gap-2 w-full md:w-auto">
-                <Plus className="h-4 w-4" />
-                Nouvelle Annonce
-              </Button>
-            </div>
-
-            {listingsLoading ? (
-              <div className="text-center py-12">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-                <p className="text-muted-foreground">Chargement de vos annonces...</p>
-              </div>
-            ) : listings.length === 0 ? (
-              <Card>
-                <CardContent className="text-center py-12">
-                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">Aucune annonce</h3>
-                  <p className="text-muted-foreground mb-4">
-                    Commencez par créer votre première annonce sur FasoMarket
-                  </p>
-                  <Button onClick={() => navigate("/publish")}>
-                    Créer ma première annonce
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-2 gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {listings.map((listing) => (
-                  <OwnerListingCard
-                    key={listing.id}
-                    listing={listing}
-                    statusBadge={getStatusBadge(listing.status)}
-                    actionMenu={
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="secondary" size="sm" className="bg-background hover:bg-accent h-8 w-8 border border-border shadow-sm">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        {getActionMenuItems(listing)}
-                      </DropdownMenu>
-                    }
-                  />
-                ))}
-              </div>
+                </div>
+              </section>
             )}
           </TabsContent>
 
-          {/* Onglet Messages - Interface simplifiée mobile-first */}
-          <TabsContent value="messages">
-            {/* Version mobile - Interface conversation complète */}
-            <div className="block md:hidden">
-              {selectedConversation ? (
-                // Vue conversation mobile
-                <Card className="min-h-[60vh]">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center gap-3">
-                      <Button 
-                        variant="ghost" 
-                        size="sm" 
-                        onClick={() => setSelectedConversation(null)}
-                        className="p-1"
-                      >
-                        <ArrowLeft className="h-4 w-4" />
-                      </Button>
-                      {(() => {
-                        const conversation = conversations.find(c => c.id === selectedConversation);
-                        return conversation ? (
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <Avatar className="h-10 w-10">
-                              <AvatarImage src={conversation.participant_avatar} />
-                              <AvatarFallback>
-                                {conversation.participant_name.charAt(0).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <h3 className="font-medium text-sm truncate">{conversation.participant_name}</h3>
-                                {!conversation.is_participant_registered && (
-                                  <Badge variant="outline" className="text-xs">Invité</Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-muted-foreground truncate">
-                                {conversation.listing_title}
-                              </p>
-                            </div>
-                          </div>
-                        ) : null;
-                      })()}
-                    </div>
-                  </CardHeader>
-                  
-                  <CardContent className="flex flex-col h-[50vh]">
-                    <div className="flex-1 overflow-y-auto mb-4 space-y-3">
-                      {messagesLoading ? (
-                        <div className="text-center py-4">
-                          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-2"></div>
-                          <p className="text-sm text-muted-foreground">Chargement des messages...</p>
-                        </div>
-                      ) : messages.length === 0 ? (
-                        <div className="text-center py-8">
-                          <MessageCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                          <p className="text-sm text-muted-foreground">
-                            Aucun message dans cette conversation
-                          </p>
-                        </div>
-                      ) : (
-                        messages.map((message) => {
-                          const isFromMe = message.sender_info.id === user?.id;
-                          return (
-                            <div
-                              key={message.id}
-                              className={`flex ${isFromMe ? 'justify-end' : 'justify-start'}`}
-                            >
-                              <div className={`max-w-[80%] ${isFromMe ? '' : 'flex items-start space-x-2'}`}>
-                                {!isFromMe && (
-                                  <Avatar className="h-6 w-6 flex-shrink-0">
-                                    <AvatarImage src={message.sender_info.avatar_url} />
-                                    <AvatarFallback className="text-xs">
-                                      {message.sender_info.name.charAt(0).toUpperCase()}
-                                    </AvatarFallback>
-                                  </Avatar>
-                                )}
-                                <div>
-                                  <div
-                                    className={`rounded-lg px-3 py-2 text-sm ${
-                                      isFromMe
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'bg-muted text-muted-foreground'
-                                    }`}
-                                  >
-                                    {message.content}
-                                  </div>
-                                  <p className={`text-xs text-muted-foreground mt-1 ${isFromMe ? 'text-right' : 'text-left'}`}>
-                                    {formatMessageDate(message.created_at)}
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Zone d'envoi mobile */}
-                    {(() => {
-                      const conversation = conversations.find(c => c.id === selectedConversation);
-                      if (!conversation?.is_participant_registered) {
-                        return (
-                          <Alert>
-                            <AlertCircle className="h-4 w-4" />
-                            <AlertDescription className="text-sm">
-                              Ce message provient d'un invité. Contactez directement par 
-                              email ({conversation?.participant_email}) ou téléphone.
-                            </AlertDescription>
-                          </Alert>
-                        );
-                      }
-
-                      return (
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={newMessage}
-                            onChange={(e) => setNewMessage(e.target.value)}
-                            placeholder="Tapez votre message..."
-                            className="flex-1 px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary text-sm"
-                            onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                            disabled={messagesLoading}
-                          />
-                          <Button 
-                            onClick={handleSendMessage}
-                            disabled={!newMessage.trim() || messagesLoading}
-                            size="sm"
-                          >
-                            <Send className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      );
-                    })()}
-                  </CardContent>
-                </Card>
-              ) : (
-                // Liste conversations mobile
-                <div>
-                  <div className="mb-4">
-                    <h2 className="text-lg font-semibold">Messages</h2>
-                    <p className="text-sm text-muted-foreground">
-                      {metrics.totalConversations} conversation{metrics.totalConversations !== 1 ? 's' : ''}
-                      {metrics.unreadMessages > 0 && (
-                        <span className="ml-2 text-destructive">
-                          • {metrics.unreadMessages} non lu{metrics.unreadMessages > 1 ? 's' : ''}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
-                  {messagesLoading ? (
-                    <div className="text-center py-8">
-                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-2"></div>
-                      <p className="text-sm text-muted-foreground">Chargement...</p>
-                    </div>
-                  ) : conversations.length === 0 ? (
-                    <Card>
-                      <CardContent className="text-center py-12">
-                        <MessageCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                        <p className="text-sm text-muted-foreground">
-                          Aucune conversation pour le moment
-                        </p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <div className="space-y-3">
-                      {conversations.map((conversation) => (
-                        <Card 
-                          key={conversation.id} 
-                          className="cursor-pointer hover:bg-muted/50"
-                          onClick={() => handleSelectConversation(conversation.id)}
-                        >
-                          <CardContent className="p-4">
-                            <div className="flex items-start gap-3">
-                              <Avatar className="h-12 w-12 flex-shrink-0">
-                                <AvatarImage src={conversation.participant_avatar} />
-                                <AvatarFallback>
-                                  {conversation.participant_name.charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between mb-1">
-                                  <div className="flex items-center gap-2">
-                                    <h3 className="font-medium text-sm truncate">{conversation.participant_name}</h3>
-                                    {!conversation.is_participant_registered && (
-                                      <Badge variant="outline" className="text-xs">Invité</Badge>
-                                    )}
-                                  </div>
-                                  <span className="text-xs text-muted-foreground flex-shrink-0">
-                                    {formatMessageDate(conversation.last_message_at)}
-                                  </span>
-                                </div>
-                                
-                                <p className="text-xs text-muted-foreground mb-2 truncate">
-                                  {conversation.listing_title}
-                                </p>
-                                <p className="text-sm text-foreground line-clamp-2 mb-2">
-                                  {conversation.last_message}
-                                </p>
-                                
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs text-primary font-medium">
-                                    {formatPrice(conversation.listing_price, conversation.listing_currency)}
-                                  </span>
-                                  {conversation.unread_count > 0 && (
-                                    <Badge variant="destructive" className="text-xs">
-                                      {conversation.unread_count}
-                                    </Badge>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+          {/* Mes annonces */}
+          <TabsContent value="listings" className="mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="section-rule flex-1 text-section font-semibold text-foreground">
+                Mes annonces
+              </h2>
+              <Button
+                variant="amber"
+                className="min-h-11"
+                onClick={() => navigate("/publish")}
+              >
+                <Plus className="h-4 w-4" strokeWidth={2} />
+                Publier
+              </Button>
             </div>
 
-            {/* Version desktop - Layout 3 colonnes classique */}
-            <div className="hidden md:grid grid-cols-1 lg:grid-cols-3 gap-6 h-[600px]">
-              {/* Liste des conversations */}
-              <Card className="lg:col-span-1">
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2">
-                      <MessageCircle className="h-5 w-5" />
-                      Conversations
-                    </CardTitle>
-                    {metrics.unreadMessages > 0 && (
-                      <Badge variant="destructive">
-                        {metrics.unreadMessages} non lu{metrics.unreadMessages > 1 ? 's' : ''}
-                      </Badge>
-                    )}
-                  </div>
-                  <CardDescription>
-                    {metrics.totalConversations} conversation{metrics.totalConversations !== 1 ? 's' : ''}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="max-h-[450px] overflow-y-auto">
-                    {messagesLoading ? (
-                      <div className="text-center py-8">
-                        <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-2"></div>
-                        <p className="text-sm text-muted-foreground">Chargement...</p>
-                      </div>
-                    ) : conversations.length === 0 ? (
-                      <div className="text-center py-8 px-4">
-                        <MessageCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                        <p className="text-sm text-muted-foreground">
-                          Aucune conversation pour le moment
-                        </p>
-                      </div>
-                    ) : (
-                      conversations.map((conversation) => (
-                        <div
-                          key={conversation.id}
-                          className={`p-4 border-b cursor-pointer hover:bg-muted/50 transition-colors ${
-                            selectedConversation === conversation.id ? 'bg-muted' : ''
-                          }`}
-                          onClick={() => handleSelectConversation(conversation.id)}
-                        >
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-start space-x-3 flex-1 min-w-0">
-                              <Avatar className="h-10 w-10 flex-shrink-0">
-                                <AvatarImage src={conversation.participant_avatar} />
-                                <AvatarFallback>
-                                  {conversation.participant_name.charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <p className="font-medium text-sm truncate">
-                                    {conversation.participant_name}
-                                  </p>
-                                  {!conversation.is_participant_registered && (
-                                    <Badge variant="outline" className="text-xs">
-                                      Invité
-                                    </Badge>
-                                  )}
-                                </div>
-                                <p className="text-xs text-muted-foreground mb-1 truncate">
-                                  {conversation.listing_title}
-                                </p>
-                                <p className="text-xs text-muted-foreground truncate">
-                                  {conversation.last_message}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex flex-col items-end gap-1">
-                              <span className="text-xs text-muted-foreground">
-                                {formatMessageDate(conversation.last_message_at)}
-                              </span>
-                              {conversation.unread_count > 0 && (
-                                <Badge 
-                                  variant="destructive" 
-                                  className="h-5 w-5 rounded-full p-0 text-xs flex items-center justify-center"
-                                >
-                                  {conversation.unread_count}
-                                </Badge>
+            <div
+              className="scrollbar-none mt-4 flex gap-2 overflow-x-auto pb-1"
+              role="group"
+              aria-label="Filtrer par statut"
+            >
+              {[
+                { value: "all", label: `Toutes (${listings.length})` },
+                ...statusBreakdown.map((row) => ({
+                  value: row.status,
+                  label: `${row.label} (${row.count})`,
+                })),
+              ].map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => setStatusFilter(filter.value)}
+                  aria-pressed={statusFilter === filter.value}
+                  className={cn(
+                    "tnum min-h-11 shrink-0 rounded-lg border px-3.5 text-ui font-medium transition-colors",
+                    statusFilter === filter.value
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-foreground hover:border-foreground/30"
+                  )}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+
+            {listingsLoading && listings.length === 0 ? (
+              <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="skeleton-pulse aspect-[4/5] rounded-lg bg-muted" />
+                ))}
+              </div>
+            ) : filteredListings.length === 0 ? (
+              <div className="mt-5 rounded-lg border border-border bg-card p-6 text-center">
+                <Package className="mx-auto h-8 w-8 text-muted-foreground" strokeWidth={1.5} />
+                <p className="mt-3 font-semibold text-foreground">
+                  {listings.length === 0
+                    ? "Aucune annonce"
+                    : "Aucune annonce dans ce statut"}
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-body text-muted-foreground">
+                  {listings.length === 0
+                    ? "Commencez par publier votre première annonce."
+                    : "Changez de filtre pour voir vos autres annonces."}
+                </p>
+                {listings.length === 0 && (
+                  <Button
+                    variant="amber"
+                    className="mt-4 min-h-11"
+                    onClick={() => navigate("/publish")}
+                  >
+                    Publier ma première annonce
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+                {filteredListings.map((listing) => {
+                  const status = STATUS_LABELS[listing.status] || {
+                    label: listing.status,
+                    className: "border-border bg-secondary text-secondary-foreground",
+                  };
+                  return (
+                    <OwnerListingCard
+                      key={listing.id}
+                      listing={profileToListing(listing, profile)}
+                      statusBadge={
+                        <Badge variant="outline" className={`text-caption font-semibold ${status.className}`}>
+                          {status.label}
+                        </Badge>
+                      }
+                      actionMenu={
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="secondary"
+                              size="icon"
+                              aria-label={`Actions pour ${listing.title}`}
+                              className="h-10 w-10 border border-border bg-card shadow-sm"
+                            >
+                              <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onClick={() => navigate(`/listing/${listing.id}`)}
+                            >
+                              <Eye className="mr-2 h-4 w-4" strokeWidth={1.75} />
+                              Voir
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => navigate(`/edit-listing/${listing.id}`)}
+                            >
+                              <Edit className="mr-2 h-4 w-4" strokeWidth={1.75} />
+                              Modifier
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => handleDeleteListing(listing.id, listing.title)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" strokeWidth={1.75} />
+                              Supprimer
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            )}
+            {listings.length >= 100 && (
+              <p className="mt-4 text-meta text-muted-foreground">
+                Les 100 annonces les plus récentes sont affichées ici. La page
+                « Mes annonces » donne accès à l'ensemble.
+              </p>
+            )}
+          </TabsContent>
+
+          {/* Messages : une seule mise en page responsive */}
+          <TabsContent value="messages" className="mt-6">
+            <div className="section-rule flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-section font-semibold text-foreground">Messages</h2>
+              <span className="tnum text-meta text-muted-foreground">
+                {metrics.totalConversations} conversation
+                {metrics.totalConversations !== 1 ? "s" : ""}
+                {metrics.unreadMessages > 0 &&
+                  ` · ${metrics.unreadMessages} non lu${metrics.unreadMessages !== 1 ? "s" : ""}`}
+              </span>
+            </div>
+
+            {conversations.length === 0 ? (
+              <div className="mt-5 rounded-lg border border-border bg-card p-6 text-center">
+                <MessageCircle
+                  className="mx-auto h-8 w-8 text-muted-foreground"
+                  strokeWidth={1.5}
+                />
+                <p className="mt-3 font-semibold text-foreground">
+                  Aucune conversation
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-body text-muted-foreground">
+                  Les messages des acheteurs intéressés par vos annonces
+                  apparaîtront ici.
+                </p>
+                <Button asChild variant="outline" className="mt-4 min-h-11">
+                  <Link to="/messages">Ouvrir la messagerie</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="mt-5 grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+                <ul
+                  className={cn(
+                    "divide-y divide-border self-start rounded-lg border border-border bg-card",
+                    selectedConversation && "hidden lg:block"
+                  )}
+                >
+                  {conversations.map((conversation) => (
+                    <li key={conversation.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectConversation(conversation.id)}
+                        aria-current={selectedConversation === conversation.id}
+                        className={cn(
+                          "flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60",
+                          selectedConversation === conversation.id && "bg-primary/5"
+                        )}
+                      >
+                        <Avatar className="h-10 w-10 shrink-0 border border-border">
+                          <AvatarImage
+                            src={conversation.participant_avatar || undefined}
+                            alt=""
+                          />
+                          <AvatarFallback className="text-meta font-semibold">
+                            {conversation.participant_name.charAt(0).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className="truncate text-ui font-semibold text-foreground">
+                              {conversation.participant_name}
+                            </span>
+                            <span className="tnum shrink-0 text-caption text-muted-foreground">
+                              {formatMessageDate(conversation.last_message_at)}
+                            </span>
+                          </span>
+                          {conversation.listing_title && (
+                            <span className="block truncate text-meta text-muted-foreground">
+                              {conversation.listing_title}
+                            </span>
+                          )}
+                          <span className="mt-0.5 flex items-center gap-2">
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-meta",
+                                conversation.unread_count > 0
+                                  ? "font-semibold text-foreground"
+                                  : "text-muted-foreground"
                               )}
-                            </div>
-                          </div>
+                            >
+                              {conversation.last_message}
+                            </span>
+                            {conversation.unread_count > 0 && (
+                              <span className="tnum shrink-0 rounded-full bg-amber px-1.5 py-0.5 text-caption font-bold text-amber-foreground">
+                                {conversation.unread_count}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div
+                  className={cn(
+                    "rounded-lg border border-border bg-card",
+                    !selectedConversation && "hidden lg:block"
+                  )}
+                >
+                  {!activeConversation ? (
+                    <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center">
+                      <MessageCircle
+                        className="h-8 w-8 text-muted-foreground"
+                        strokeWidth={1.5}
+                      />
+                      <p className="mt-3 font-semibold text-foreground">
+                        Sélectionnez une conversation
+                      </p>
+                      <p className="mt-1 text-body text-muted-foreground">
+                        Choisissez un échange dans la liste pour lire et répondre.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-96 flex-col">
+                      <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedConversation(null)}
+                          aria-label="Retour à la liste des conversations"
+                          className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:text-foreground lg:hidden"
+                        >
+                          <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+                        </button>
+                        <Avatar className="h-10 w-10 border border-border">
+                          <AvatarImage
+                            src={activeConversation.participant_avatar || undefined}
+                            alt=""
+                          />
+                          <AvatarFallback className="text-meta font-semibold">
+                            {activeConversation.participant_name.charAt(0).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="truncate text-ui font-semibold text-foreground">
+                            {activeConversation.participant_name}
+                          </p>
+                          {activeConversation.listing_title && (
+                            <p className="truncate text-meta text-muted-foreground">
+                              {activeConversation.listing_title}
+                            </p>
+                          )}
                         </div>
-                      ))
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
+                      </div>
 
-              {/* Interface de conversation desktop */}
-              <div className="lg:col-span-2">
-                {selectedConversation ? (
-                  <Card className="h-full flex flex-col">
-                    <CardHeader className="flex-shrink-0">
-                      {(() => {
-                        const conversation = conversations.find(c => c.id === selectedConversation);
-                        return conversation ? (
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center space-x-3">
-                              <Avatar>
-                                <AvatarImage src={conversation.participant_avatar} />
-                                <AvatarFallback>
-                                  {conversation.participant_name.charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div>
-                                <CardTitle className="text-lg flex items-center gap-2">
-                                  {conversation.participant_name}
-                                  {!conversation.is_participant_registered && (
-                                    <Badge variant="outline" className="text-xs">
-                                      Invité
-                                    </Badge>
-                                  )}
-                                </CardTitle>
-                                <CardDescription>
-                                  À propos de: {conversation.listing_title}
-                                </CardDescription>
-                              </div>
-                            </div>
-                            <div className="text-right text-sm text-muted-foreground">
-                              <p>{formatPrice(conversation.listing_price, conversation.listing_currency)}</p>
-                              <p>{conversation.total_messages} message{conversation.total_messages !== 1 ? 's' : ''}</p>
-                            </div>
-                          </div>
-                        ) : null;
-                      })()}
-                    </CardHeader>
-
-                    {/* Zone des messages desktop */}
-                    <CardContent className="flex-1 flex flex-col min-h-0">
-                      <div className="flex-1 overflow-y-auto mb-4 space-y-3 max-h-[300px]">
-                        {messagesLoading ? (
-                          <div className="text-center py-4">
-                            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-2"></div>
-                            <p className="text-sm text-muted-foreground">Chargement des messages...</p>
+                      <div className="max-h-[480px] flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                        {messagesLoading && messages.length === 0 ? (
+                          <div className="space-y-2">
+                            {Array.from({ length: 3 }, (_, i) => (
+                              <div
+                                key={i}
+                                className="skeleton-pulse h-12 w-2/3 rounded-lg bg-muted"
+                              />
+                            ))}
                           </div>
                         ) : messages.length === 0 ? (
-                          <div className="text-center py-8">
-                            <MessageCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                            <p className="text-sm text-muted-foreground">
-                              Aucun message dans cette conversation
-                            </p>
-                          </div>
+                          <p className="text-center text-body text-muted-foreground">
+                            Aucun message dans cette conversation.
+                          </p>
                         ) : (
                           messages.map((message) => {
-                            const isFromMe = message.sender_info.id === user?.id;
+                            const isFromMe = message.sender_id === user.id;
                             return (
                               <div
                                 key={message.id}
-                                className={`flex ${isFromMe ? 'justify-end' : 'justify-start'}`}
+                                className={cn(
+                                  "flex",
+                                  isFromMe ? "justify-end" : "justify-start"
+                                )}
                               >
-                                <div className={`flex items-start space-x-2 max-w-[70%] ${isFromMe ? 'flex-row-reverse space-x-reverse' : ''}`}>
-                                  {!isFromMe && (
-                                    <Avatar className="h-8 w-8">
-                                      <AvatarImage src={message.sender_info.avatar_url} />
-                                      <AvatarFallback className="text-xs">
-                                        {message.sender_info.name.charAt(0).toUpperCase()}
-                                      </AvatarFallback>
-                                    </Avatar>
+                                <div
+                                  className={cn(
+                                    "max-w-[82%] rounded-lg px-3.5 py-2.5",
+                                    isFromMe
+                                      ? "bg-primary text-primary-foreground"
+                                      : "bg-muted text-foreground"
                                   )}
-                                  <div>
-                                    <div
-                                      className={`rounded-lg px-3 py-2 ${
-                                        isFromMe
-                                          ? 'bg-primary text-primary-foreground'
-                                          : 'bg-muted text-muted-foreground'
-                                      }`}
-                                    >
-                                      <p className="text-sm">{message.content}</p>
-                                    </div>
-                                    <p className={`text-xs text-muted-foreground mt-1 ${isFromMe ? 'text-right' : 'text-left'}`}>
-                                      {formatMessageDate(message.created_at)}
-                                      {!message.is_read && !isFromMe && (
-                                        <span className="ml-1 text-blue-500">• Nouveau</span>
-                                      )}
-                                    </p>
-                                  </div>
+                                >
+                                  <p className="whitespace-pre-wrap break-words text-body">
+                                    {message.content}
+                                  </p>
+                                  <p
+                                    className={cn(
+                                      "tnum mt-1 text-caption",
+                                      isFromMe
+                                        ? "text-primary-foreground/80"
+                                        : "text-muted-foreground"
+                                    )}
+                                  >
+                                    {formatMessageDate(message.created_at)}
+                                  </p>
                                 </div>
                               </div>
                             );
@@ -1035,124 +1035,126 @@ const MerchantDashboard = () => {
                         )}
                       </div>
 
-                      {/* Zone d'envoi desktop */}
-                      {(() => {
-                        const conversation = conversations.find(c => c.id === selectedConversation);
-                        if (!conversation?.is_participant_registered) {
-                          return (
-                            <Alert>
-                              <AlertCircle className="h-4 w-4" />
-                              <AlertDescription>
-                                Ce message provient d'un invité. Vous pouvez le contacter directement par 
-                                email ({conversation?.participant_email}) ou téléphone 
-                                {conversation?.participant_phone && ` (${conversation.participant_phone})`}.
-                              </AlertDescription>
-                            </Alert>
-                          );
-                        }
-
-                        return (
-                          <div className="flex space-x-2">
-                            <input
-                              type="text"
-                              value={newMessage}
-                              onChange={(e) => setNewMessage(e.target.value)}
-                              placeholder="Tapez votre message..."
-                              className="flex-1 px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
-                              onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                              disabled={messagesLoading}
-                            />
-                            <Button 
-                              onClick={handleSendMessage}
-                              disabled={!newMessage.trim() || messagesLoading}
-                              size="sm"
-                            >
-                              <Send className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        );
-                      })()}
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <Card className="h-full flex items-center justify-center">
-                    <CardContent className="text-center">
-                      <MessageCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                      <h3 className="text-lg font-semibold mb-2">Sélectionnez une conversation</h3>
-                      <p className="text-muted-foreground">
-                        Choisissez une conversation dans la liste pour voir les messages
-                      </p>
-                    </CardContent>
-                  </Card>
-                )}
+                      <form
+                        className="flex items-center gap-2 border-t border-border p-3"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSendMessage();
+                        }}
+                      >
+                        <label htmlFor="merchant-message" className="sr-only">
+                          Votre message
+                        </label>
+                        <input
+                          id="merchant-message"
+                          type="text"
+                          value={newMessage}
+                          onChange={(e) => setNewMessage(e.target.value)}
+                          placeholder="Écrire un message…"
+                          disabled={messagesLoading}
+                          className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-card px-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-body"
+                        />
+                        <Button
+                          type="submit"
+                          disabled={!newMessage.trim() || messagesLoading}
+                          className="min-h-11 shrink-0"
+                        >
+                          <Send className="h-4 w-4" strokeWidth={1.75} />
+                          Envoyer
+                        </Button>
+                      </form>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </TabsContent>
 
-          {/* Onglet Paramètres */}
-          <TabsContent value="settings">
-            <div className="space-y-4 md:space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base md:text-lg">
-                    <Settings className="h-4 w-4 md:h-5 md:w-5" />
-                    Paramètres du Compte
-                  </CardTitle>
-                  <CardDescription>
-                    Gérez vos informations personnelles et préférences
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3 md:space-y-4">
-                    <Button onClick={() => navigate("/profile")} variant="outline" className="w-full justify-start">
-                      Modifier mon profil
-                    </Button>
-                    <Button onClick={() => navigate("/my-listings")} variant="outline" className="w-full justify-start">
-                      Voir toutes mes annonces
-                    </Button>
-                    <Button onClick={refreshProfile} variant="outline" className="w-full justify-start">
-                      Actualiser mes données
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+          {/* Réglages */}
+          <TabsContent value="settings" className="mt-6">
+            <h2 className="section-rule text-section font-semibold text-foreground">
+              Réglages du compte
+            </h2>
+            <ul className="mt-4 divide-y divide-border rounded-lg border border-border bg-card">
+              {[
+                {
+                  icon: User,
+                  label: "Modifier mon profil",
+                  detail: "Nom, téléphone, ville, description, sécurité",
+                  to: "/my-profile",
+                },
+                {
+                  icon: Package,
+                  label: "Toutes mes annonces",
+                  detail: "Gestion complète, statuts et renouvellements",
+                  to: "/my-listings",
+                },
+                {
+                  icon: Eye,
+                  label: "Voir mon profil public",
+                  detail: "La page que voient les acheteurs",
+                  to: `/seller-profile/${user.id}`,
+                },
+                {
+                  icon: Settings,
+                  label: "Aide et support",
+                  detail: "Questions fréquentes et contact",
+                  to: "/help-support",
+                },
+              ].map((row) => (
+                <li key={row.label}>
+                  <Link
+                    to={row.to}
+                    className="flex min-h-11 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60"
+                  >
+                    <row.icon className="h-5 w-5 shrink-0 text-primary" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-ui font-semibold text-foreground">
+                        {row.label}
+                      </span>
+                      <span className="block text-meta text-muted-foreground">
+                        {row.detail}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
 
-              {/* Statistiques de base */}
-              {profileStats && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base md:text-lg">Statistiques</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-sm font-medium">Total des annonces</p>
-                        <p className="text-xl md:text-2xl font-bold">{profileStats.totalListings}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">Annonces actives</p>
-                        <p className="text-xl md:text-2xl font-bold">{profileStats.activeListings}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">Vues totales</p>
-                        <p className="text-xl md:text-2xl font-bold">{metrics.totalViews.toLocaleString()}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">Note moyenne</p>
-                        <p className="text-xl md:text-2xl font-bold">
-                          {metrics.averageRating > 0 ? metrics.averageRating.toFixed(1) : '--'}
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
+            <dl className="mt-6 grid grid-cols-2 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-4 md:p-5">
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Annonces publiées</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {metrics.totalListings}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Annonces actives</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {metrics.activeListings}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Annonces vendues</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {metrics.soldListings}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Vues totales</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {metrics.totalViews.toLocaleString("fr-FR")}
+                </dd>
+              </div>
+            </dl>
           </TabsContent>
         </Tabs>
       </main>
-
-     
+      <Footer />
     </div>
   );
 };

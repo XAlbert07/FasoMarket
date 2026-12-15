@@ -55,7 +55,7 @@ export const useSellerProfile = (sellerId: string) => {
             full_name,
             avatar_url,
             bio,
-            city,
+            location,
             created_at,
             is_verified,
             response_rate,
@@ -118,6 +118,8 @@ export const useSellerProfile = (sellerId: string) => {
         // Étape 3: Construction du profil complet avec les notes calculées
         const completeProfile: SellerProfile = {
           ...profileData,
+          // La colonne réelle est `location` (écrite par Mon profil)
+          city: (profileData as { location?: string | null }).location ?? undefined,
           total_listings: totalListingsCount.count || 0,
           active_listings: activeListingsCount.count || 0,
           total_sales: soldListingsCount.count || 0,

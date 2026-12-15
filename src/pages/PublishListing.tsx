@@ -1,190 +1,316 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeft, Copy, FileClock, ImageOff, Trash2 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Progress } from "@/components/ui/progress";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Upload, X, Eye, ChevronLeft, ChevronRight, Camera, MapPin, CheckCircle, ArrowLeft, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCreateListing } from "@/hooks/useListings";
 import { useOptimizedImageUpload } from "@/hooks/useOptimizedImageUpload";
 import { useAuthContext } from "@/contexts/AuthContext";
-import ListingPreview from "@/components/ListingPreview";
+import ListingFormWizard from "@/components/publish/ListingFormWizard";
+// V5 zone 4 : avertissement doublon probable (lecture seule)
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { supabase } from "@/lib/supabase";
+import { findProbableDuplicates, type ProbableDuplicate } from "@/lib/listingQuality";
+import {
+  categoryIdByName, categoryNameById, clearDraft, DRAFT_KEY, draftHasContent,
+  newPhotoId, readDraft, writeDraft,
+  type ListingField, type ListingFormData, type PhotoItem, type StoredPublishDraft,
+} from "@/components/publish/publishForm";
+import {
+  clearDraftPhotos, countDraftPhotos, loadRestoredDraftPhotos,
+  mergeDraftPhotoItems, saveLocalDraftPhotos,
+} from "@/components/account/publish-draft";
+
+const EMPTY_FORM: ListingFormData = {
+  title: "",
+  description: "",
+  price: "",
+  category: "",
+  location: "",
+  condition: "new",
+  phone: "",
+};
+
+const formatDraftDate = (iso: string): string =>
+  new Date(iso).toLocaleString("fr-FR", {
+    day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+  });
+
+/** Formulaire d'un brouillon, catégorie résolue par id si le nom ne correspond pas. */
+const formFromDraft = (draft: StoredPublishDraft): ListingFormData => ({
+  ...draft.form,
+  category: categoryIdByName(draft.form.category)
+    ? draft.form.category
+    : categoryNameById(draft.category_id),
+});
+
+/** Photos déjà hébergées reprises comme photos existantes (pas de ré-upload). */
+const photosFromDraft = (draft: StoredPublishDraft): PhotoItem[] =>
+  (draft.images ?? []).slice(0, 8).map((url) => ({
+    id: newPhotoId(),
+    previewUrl: url,
+    remoteUrl: url,
+  }));
+
+/** Brouillon texte brut, même sans texte saisi (photos seules). */
+const readRawDraft = (): StoredPublishDraft | null => {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPublishDraft>;
+    if (parsed?.version !== 1 || !parsed.form) return null;
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    return {
+      version: 1,
+      source: "draft",
+      savedAt: text(parsed.savedAt) || new Date().toISOString(),
+      form: {
+        title: text(parsed.form.title),
+        description: text(parsed.form.description),
+        price: text(parsed.form.price),
+        category: text(parsed.form.category),
+        location: text(parsed.form.location),
+        condition: parsed.form.condition === "new" ? "new" : "used",
+        phone: text(parsed.form.phone),
+      },
+      category_id: parsed.category_id ?? null,
+      images: Array.isArray(parsed.images)
+        ? parsed.images.filter((u): u is string => typeof u === "string" && u.length > 0)
+        : [],
+    };
+  } catch {
+    return null;
+  }
+};
+
+interface InitialState {
+  formData: ListingFormData;
+  photos: PhotoItem[];
+  pendingDraft: StoredPublishDraft | null;
+  duplicate: StoredPublishDraft | null;
+}
+
+/**
+ * Au montage : une duplication (zone D) pré-remplit directement le formulaire ;
+ * un brouillon automatique est proposé (Reprendre / Tout effacer), jamais
+ * appliqué en silence.
+ */
+const initialState = (): InitialState => {
+  const draft = readDraft();
+  if (draft?.source === "duplicate") {
+    return {
+      formData: formFromDraft(draft),
+      photos: photosFromDraft(draft),
+      pendingDraft: null,
+      duplicate: draft,
+    };
+  }
+  return { formData: EMPTY_FORM, photos: [], pendingDraft: draft, duplicate: null };
+};
 
 const PublishListing = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user } = useAuthContext();
   const { createListing, loading: creatingListing } = useCreateListing();
-  const { uploadImages, uploadOptimizedImages, uploading } = useOptimizedImageUpload();
-  
-  const [imageFiles, setImageFiles] = useState<File[]>([]);
-  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
-  const [showPreview, setShowPreview] = useState(false);
-  
-  const [formData, setFormData] = useState({
-    title: "",
-    description: "",
-    price: "",
-    category: "",
-    location: "",
-    condition: "new" as "new" | "used",
-    phone: ""
-  });
+  const { uploadOptimizedImages, uploading } = useOptimizedImageUpload();
 
-  const [currentStep, setCurrentStep] = useState(0);
-  const [showLocationSuggestions, setShowLocationSuggestions] = useState(false);
-  const [completedSteps, setCompletedSteps] = useState<boolean[]>([false, false, false, false]);
+  const [initial] = useState<InitialState>(initialState);
+  const [formData, setFormData] = useState<ListingFormData>(initial.formData);
+  const [photos, setPhotos] = useState<PhotoItem[]>(initial.photos);
+  const [pendingDraft, setPendingDraft] = useState<StoredPublishDraft | null>(initial.pendingDraft);
+  const [duplicate, setDuplicate] = useState<StoredPublishDraft | null>(initial.duplicate);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [resumedWithoutPhotos, setResumedWithoutPhotos] = useState(false);
+  // Photos locales du brouillon en IndexedDB (V5).
+  const [pendingLocalPhotos, setPendingLocalPhotos] = useState<number | null>(null);
+  const [draftPhotosNotice, setDraftPhotosNotice] = useState<string | null>(null);
+  const [draftCheckDone, setDraftCheckDone] = useState(
+    Boolean(initial.pendingDraft || initial.duplicate),
+  );
+  const savedPhotoSignatureRef = useRef<string | null>(null);
+  const publishedRef = useRef(false);
+  // V5 zone 4 : doublon probable en attente de choix explicite du vendeur
+  const [duplicateWarning, setDuplicateWarning] = useState<ProbableDuplicate[] | null>(null);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
+  const duplicateAcknowledgedFor = useRef<string | null>(null);
 
-  const categories = [
-    { name: "Véhicules", id: "c47e7448-5f79-4aea-8b72-9cf24f52b280" },
-    { name: "Immobilier", id: "bec5720d-20cf-47e2-8b06-e0ae8f0b9ef8" },
-    { name: "Électronique", id: "5c06aa04-81c6-4d99-849f-b06f218ca631" },
-    { name: "Mode & Beauté", id: "7bb98a94-b7f2-49a8-9e67-69da0487b824" },
-    { name: "Maison & Jardin", id: "e2b83b13-dd31-47ae-a9eb-20692599e37d" },
-    { name: "Services", id: "5f24e208-935e-4ee7-a27f-9562413d6e11" },
-    { name: "Emploi", id: "51f56004-50b0-40cd-9576-1290b9eac09f" },
-    { name: "Loisirs & Sports", id: "e22cfdd9-b424-453d-8d37-f1851584f2ab" },
-  ];
-  
-  const burkinaCities = [
-    "Ouagadougou", "Bobo-Dioulasso", "Koudougou", "Banfora",
-    "Ouahigouya", "Pouytenga", "Dédougou", "Kaya",
-    "Fada N'Gourma", "Tenkodogo", "Réo", "Gaoua"
-  ];
+  // Au montage : compter les photos locales gardées (IndexedDB). Sans
+  // brouillon texte reprenable mais avec des photos, proposer quand même
+  // la reprise. L'autosave attend cette vérification pour ne rien écraser.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const count = await countDraftPhotos();
+      if (cancelled) return;
+      setPendingLocalPhotos(count);
+      if (count > 0 && !initial.pendingDraft && !initial.duplicate) {
+        setPendingDraft(
+          readRawDraft() ?? {
+            version: 1,
+            source: "draft",
+            savedAt: new Date().toISOString(),
+            form: EMPTY_FORM,
+            category_id: null,
+            images: [],
+          },
+        );
+      }
+      setDraftCheckDone(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Une seule fois au montage, sur l'état initial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const getCategoryIdByName = (name: string) => {
-    const category = categories.find(cat => cat.name === name);
-    return category ? category.id : null;
-  };
+  const handleFieldChange = (field: ListingField, value: string) =>
+    setFormData((prev) => ({ ...prev, [field]: value }));
 
-  const canShowPreview = () => {
-    return formData.title.trim() !== "" && 
-           formData.description.trim() !== "" && 
-           formData.price.trim() !== "" && 
-           formData.category !== "" && 
-           formData.location.trim() !== "";
-  };
-
-  const handlePreview = () => {
-    if (!canShowPreview()) {
-      toast({
-        title: "Informations manquantes",
-        description: "Veuillez remplir au moins les champs obligatoires pour voir l'aperçu",
-        variant: "destructive"
-      });
+  // Sauvegarde automatique (même clé/format que la duplication, source "draft"),
+  // débouncée. Suspendue tant que le brouillon retrouvé n'a pas été tranché.
+  // Photos hébergées : URLs dans le brouillon texte. Photos locales :
+  // IndexedDB (effet suivant).
+  useEffect(() => {
+    if (!draftCheckDone || pendingDraft || publishedRef.current) return;
+    if (!draftHasContent(formData) && photos.length === 0) {
+      clearDraft();
+      setDraftSavedAt(null);
       return;
     }
-    
-    setShowPreview(true);
-  };
+    const hostedImages = photos
+      .map((p) => p.remoteUrl)
+      .filter((url): url is string => Boolean(url));
+    const timer = window.setTimeout(() => {
+      setDraftSavedAt(writeDraft(formData, hostedImages));
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [formData, photos, pendingDraft, draftCheckDone]);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files) {
-      const newFiles = Array.from(files);
-      const totalFiles = imageFiles.length + newFiles.length;
-      
-      if (totalFiles > 8) {
-        toast({
-          title: "Limite atteinte",
-          description: "Vous ne pouvez télécharger que 8 images maximum",
-          variant: "destructive"
-        });
-        return;
-      }
+  // Autosave des photos locales en IndexedDB, seulement quand la sélection
+  // change (signature id+taille+rang). Erreur/quota : message clair, le
+  // brouillon texte reste enregistré et la publication n'est pas bloquée.
+  useEffect(() => {
+    if (!draftCheckDone || pendingDraft || publishedRef.current) return;
+    const signature = photos
+      .map((photo, index) =>
+        photo.file ? `${index}:${photo.id}:${photo.file.size}` : `${index}:remote`,
+      )
+      .join("|");
+    if (signature === savedPhotoSignatureRef.current) return;
+    const timer = window.setTimeout(() => {
+      void saveLocalDraftPhotos(photos).then((result) => {
+        if (result.ok) {
+          savedPhotoSignatureRef.current = signature;
+          setDraftPhotosNotice(null);
+        } else {
+          setDraftPhotosNotice(
+            "message" in result ? result.message : null,
+          );
+        }
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [photos, pendingDraft, draftCheckDone]);
 
-      const newPreviews = newFiles.map(file => URL.createObjectURL(file));
-      setImageFiles(prev => [...prev, ...newFiles]);
-      setImagePreviews(prev => [...prev, ...newPreviews]);
-      
-      updateStepCompletion(0, newFiles.length > 0);
+  const resumeDraft = async () => {
+    if (!pendingDraft) return;
+    if (
+      (draftHasContent(formData) || photos.length > 0) &&
+      !window.confirm("Reprendre le brouillon remplacera ce que vous venez de saisir. Continuer ?")
+    ) {
+      return;
     }
+    const restored = await loadRestoredDraftPhotos();
+    const merged = mergeDraftPhotoItems(pendingDraft.images ?? [], restored);
+    setFormData(formFromDraft(pendingDraft));
+    setPhotos(merged);
+    // Ne pas réécrire en IndexedDB ce qui vient d'en être restauré.
+    savedPhotoSignatureRef.current = merged
+      .map((photo, index) =>
+        photo.file ? `${index}:${photo.id}:${photo.file.size}` : `${index}:remote`,
+      )
+      .join("|");
+    setResumedWithoutPhotos(merged.length === 0);
+    if ((pendingLocalPhotos ?? 0) > restored.length) {
+      setDraftPhotosNotice(
+        "Certaines photos du brouillon n'ont pas pu être restaurées sur cet appareil. Rajoutez-les à l'étape 1.",
+      );
+    }
+    setDraftSavedAt(pendingDraft.savedAt);
+    setPendingDraft(null);
+    setPendingLocalPhotos(null);
   };
 
-  const removeImage = (index: number) => {
-    URL.revokeObjectURL(imagePreviews[index]);
-    const newFiles = imageFiles.filter((_, i) => i !== index);
-    const newPreviews = imagePreviews.filter((_, i) => i !== index);
-    
-    setImageFiles(newFiles);
-    setImagePreviews(newPreviews);
-    updateStepCompletion(0, newFiles.length > 0);
+  const discardDraft = () => {
+    clearDraft();
+    void clearDraftPhotos();
+    savedPhotoSignatureRef.current = "";
+    setPendingDraft(null);
+    setPendingLocalPhotos(null);
+    setDraftSavedAt(null);
   };
 
-  const handleLocationInput = (value: string) => {
-    setFormData(prev => ({ ...prev, location: value }));
-    setShowLocationSuggestions(value.length > 0);
-    updateStepCompletion(2, value.trim() !== "");
+  /** Tout effacer depuis le bandeau duplication : repartir d'un formulaire vide. */
+  const discardDuplicate = () => {
+    clearDraft();
+    void clearDraftPhotos();
+    savedPhotoSignatureRef.current = "";
+    setDuplicate(null);
+    setFormData(EMPTY_FORM);
+    setPhotos([]);
+    setDraftSavedAt(null);
   };
 
-  const selectSuggestedCity = (city: string) => {
-    setFormData(prev => ({ ...prev, location: city }));
-    setShowLocationSuggestions(false);
-    updateStepCompletion(2, true);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
+  const publishListing = async () => {
     if (!user) {
       toast({
         title: "Connexion requise",
         description: "Vous devez être connecté pour publier une annonce",
-        variant: "destructive"
+        variant: "destructive",
       });
       return;
     }
 
-    if (!formData.title || !formData.description || !formData.price || !formData.category || !formData.location) {
-      toast({
-        title: "Erreur",
-        description: "Veuillez remplir tous les champs obligatoires",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    if (imageFiles.length === 0) {
-      toast({
-        title: "Images requises", 
-        description: "Veuillez ajouter au moins une image",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    const categoryId = getCategoryIdByName(formData.category);
+    const categoryId = categoryIdByName(formData.category);
     if (!categoryId) {
-      toast({
-        title: "Erreur",
-        description: "Catégorie non valide",
-        variant: "destructive"
-      });
+      toast({ title: "Erreur", description: "Catégorie non valide", variant: "destructive" });
       return;
     }
 
     try {
-      // Upload avec tous les variants (thumbnail, medium, large, original)
-      const imageSets = await uploadOptimizedImages(imageFiles, {
-        generateThumbnail: true,
-        generateMedium: true,
-        generateLarge: true,
-        keepOriginal: true,
-        quality: 0.92
-      });
-      
-      // Récupérer les URLs 'large' pour l'affichage principal
-      const imageUrls = imageSets.map(set => set.large || set.medium || set.thumbnail || '');
-      
-      const listingData = {
+      // Téléverser uniquement les nouvelles photos (variants thumbnail/medium/
+      // large/original) ; les photos déjà hébergées (duplication) sont reprises
+      // telles quelles, dans l'ordre affiché (première = couverture).
+      const newPhotos = photos.filter((p) => p.file);
+      const uploadedById = new Map<string, string>();
+      if (newPhotos.length > 0) {
+        const imageSets = await uploadOptimizedImages(
+          newPhotos.map((p) => p.file as File),
+          {
+            generateThumbnail: true,
+            generateMedium: true,
+            generateLarge: true,
+            keepOriginal: true,
+            quality: 0.92,
+          },
+        );
+        newPhotos.forEach((photo, i) => {
+          const set = imageSets[i];
+          uploadedById.set(photo.id, set?.large || set?.medium || set?.thumbnail || "");
+        });
+      }
+      const imageUrls = photos
+        .map((photo) => photo.remoteUrl ?? uploadedById.get(photo.id) ?? "")
+        .filter(Boolean);
+
+      const newListing = await createListing({
         title: formData.title,
         description: formData.description,
         price: parseFloat(formData.price),
@@ -193,774 +319,273 @@ const PublishListing = () => {
         condition: formData.condition,
         phone: formData.phone,
         images: imageUrls,
-        currency: "XOF"
-      };
-      const newListing = await createListing(listingData);
-      
+        currency: "XOF",
+      });
+
       if (newListing) {
-        navigate('/merchant-dashboard');
+        publishedRef.current = true;
+        clearDraft();
+        void clearDraftPhotos();
+        navigate("/merchant-dashboard");
       }
     } catch (error) {
       toast({
         title: "Erreur",
         description: "Erreur lors de la création de l'annonce",
-        variant: "destructive"
+        variant: "destructive",
       });
-      console.error('Erreur de publication:', error);
+      console.error("Erreur de publication:", error);
     }
   };
 
-  const handleInputChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    
-    switch (field) {
-      case 'title':
-      case 'description':
-      case 'price':
-      case 'category':
-        updateStepCompletion(1, value.trim() !== "");
-        break;
-      case 'phone':
-        updateStepCompletion(3, value.trim() !== "");
-        break;
+  // V5 zone 4 : avant publication, comparer aux annonces actives du vendeur
+  // (lecture seule). Doublon probable = avertissement, jamais un blocage :
+  // « Publier quand même » mémorise l'empreinte titre/prix/catégorie acceptée.
+  const duplicateFingerprint = () =>
+    `${formData.title.trim().toLowerCase()}|${formData.price}|${formData.category}`;
+
+  const handleSubmit = async () => {
+    if (!user || duplicateAcknowledgedFor.current === duplicateFingerprint()) {
+      await publishListing();
+      return;
     }
-  };
-
-  const updateStepCompletion = (stepIndex: number, isCompleted: boolean) => {
-    setCompletedSteps(prev => {
-      const newSteps = [...prev];
-      newSteps[stepIndex] = isCompleted;
-      return newSteps;
-    });
-  };
-
-  const getStepValidation = () => {
-    return [
-      imageFiles.length > 0,
-      formData.title && formData.description && formData.price && formData.category,
-      formData.location.trim() !== "",
-      formData.phone.trim() !== ""
-    ];
-  };
-
-  const goToNextStep = () => {
-    const validations = getStepValidation();
-    if (currentStep < 3 && validations[currentStep]) {
-      setCurrentStep(currentStep + 1);
+    setCheckingDuplicate(true);
+    try {
+      const { data, error } = await supabase
+        .from("listings")
+        .select("id, title, description, price, category_id, location, created_at")
+        .eq("user_id", user.id)
+        .eq("status", "active")
+        .limit(100);
+      const matches = error || !data
+        ? []
+        : findProbableDuplicates(
+            {
+              title: formData.title,
+              description: formData.description,
+              price: formData.price.trim() ? Number(formData.price) : null,
+              categoryId: categoryIdByName(formData.category),
+            },
+            data,
+          );
+      if (matches.length > 0) {
+        setDuplicateWarning(matches);
+        return;
+      }
+    } catch {
+      /* vérification impossible : on ne bloque pas la publication */
+    } finally {
+      setCheckingDuplicate(false);
     }
+    await publishListing();
   };
 
-  const goToPreviousStep = () => {
-    if (currentStep > 0) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
+  const sellerName =
+    user?.user_metadata?.full_name || user?.email?.split("@")[0] || undefined;
 
-  const completedStepsCount = getStepValidation().filter(Boolean).length;
-  const progressPercentage = (completedStepsCount / 4) * 100;
+  const duplicatePhotoCount = duplicate?.images?.length ?? 0;
 
-  const steps = [
-    {
-      title: "Photos",
-      description: "Ajoutez des photos attrayantes",
-      icon: <Camera className="w-5 h-5" />,
-      required: true
-    },
-    {
-      title: "Informations", 
-      description: "Détails de votre article",
-      icon: <CheckCircle className="w-5 h-5" />,
-      required: true
-    },
-    {
-      title: "Localisation",
-      description: "Où se trouve l'article",
-      icon: <MapPin className="w-5 h-5" />,
-      required: true
-    },
-    {
-      title: "Contact",
-      description: "Comment vous joindre",
-      icon: <Eye className="w-5 h-5" />,
-      required: true
-    }
-  ];
+  const banner = (
+    <>
+      {duplicate && (
+        <div className="mb-5 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center">
+          <Copy className="h-6 w-6 shrink-0 text-primary" strokeWidth={1.75} />
+          <div className="min-w-0 flex-1">
+            <p className="text-body font-semibold text-foreground">
+              Annonce dupliquée : vérifiez les informations avant de publier
+            </p>
+            <p className="text-meta text-muted-foreground">
+              {duplicatePhotoCount > 0
+                ? `${duplicatePhotoCount} photo${duplicatePhotoCount > 1 ? "s" : ""} de l'annonce d'origine reprise${duplicatePhotoCount > 1 ? "s" : ""} — vous pouvez les retirer ou en ajouter à l'étape 1.`
+                : "L'annonce d'origine n'avait pas de photo : ajoutez-en à l'étape 1."}
+              {duplicate.originalCondition &&
+              duplicate.originalCondition !== "new" &&
+              duplicate.originalCondition !== "used"
+                ? " L'état d'origine n'existe pas dans ce formulaire : l'article est classé « Occasion », vérifiez à l'étape 2."
+                : ""}
+              {!formData.category
+                ? " Choisissez aussi une catégorie à l'étape 2."
+                : ""}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={discardDuplicate}
+            className="h-11 shrink-0 font-semibold"
+          >
+            <Trash2 className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+            Tout effacer
+          </Button>
+        </div>
+      )}
+
+      {pendingDraft && (
+        <div className="mb-5 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center">
+          <FileClock className="h-6 w-6 shrink-0 text-primary" strokeWidth={1.75} />
+          <div className="min-w-0 flex-1">
+            <p className="text-body font-semibold text-foreground">
+              Vous avez un brouillon du {formatDraftDate(pendingDraft.savedAt)}
+            </p>
+            <p className="truncate text-meta text-muted-foreground">
+              {pendingDraft.form.title.trim() || "Annonce sans titre"}
+              {(() => {
+                const hosted = (pendingDraft.images ?? []).length;
+                const local = pendingLocalPhotos ?? 0;
+                const total = hosted + local;
+                if (total === 0) return " — sans photo pour le moment.";
+                return ` — ${total} photo${total > 1 ? "s" : ""} gardée${total > 1 ? "s" : ""} sur cet appareil, reprise${total > 1 ? "s" : ""} avec le texte.`;
+              })()}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" onClick={() => void resumeDraft()} className="h-11 flex-1 font-semibold sm:flex-none">
+              Reprendre
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={discardDraft}
+              className="h-11 flex-1 font-semibold sm:flex-none"
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+              Tout effacer
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {draftPhotosNotice && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2.5 rounded-lg border border-border bg-card p-3.5 text-meta text-muted-foreground shadow-sm"
+        >
+          <ImageOff className="mt-0.5 h-4 w-4 shrink-0 text-primary" strokeWidth={1.75} />
+          <p>{draftPhotosNotice}</p>
+        </div>
+      )}
+
+      {resumedWithoutPhotos && photos.length === 0 && (
+        <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-border bg-card p-3.5 text-meta text-muted-foreground shadow-sm">
+          <ImageOff className="mt-0.5 h-4 w-4 shrink-0 text-primary" strokeWidth={1.75} />
+          <p>
+            Brouillon repris sans photo : rajoutez-en à l'étape 1 avant de publier.
+          </p>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      
-      {/* MOBILE: Barre de progression sticky */}
-      <div className="sticky top-16 z-40 bg-background/95 backdrop-blur-sm border-b border-border py-3 md:hidden">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between mb-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate(-1)}
-              className="flex items-center gap-1"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Retour
-            </Button>
-            
-            <div className="text-sm font-medium">
-              Étape {currentStep + 1} sur 4
-            </div>
-          </div>
-          
-          <div className="space-y-2">
-            <Progress value={progressPercentage} className="h-2" />
-            <p className="text-xs text-muted-foreground text-center">
-              {steps[currentStep].title} - {steps[currentStep].description}
+      <main className="container mx-auto max-w-6xl px-4 py-5 md:py-8">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => navigate(-1)}
+          className="-ml-2 mb-2 h-11 font-semibold"
+        >
+          <ArrowLeft className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+          Retour
+        </Button>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-page font-bold text-foreground md:text-page-lg">
+              Publier une annonce
+            </h1>
+            <p className="mt-1 text-body text-muted-foreground">
+              Quatre étapes : photos, détails, prix et lieu, puis aperçu.
             </p>
           </div>
-        </div>
-      </div>
-
-      <main className="container mx-auto px-4 py-4 md:py-8 max-w-3xl">
-        
-        {/* DESKTOP: En-tête */}
-        <div className="hidden md:block mb-8">
-          <h1 className="text-3xl font-heading font-bold text-foreground mb-2">
-            Publier une annonce
-          </h1>
-          <p className="text-muted-foreground">
-            Remplissez les informations pour publier votre annonce sur FasoMarket
-          </p>
+          {draftSavedAt && !pendingDraft && (
+            <p className="tnum text-meta text-muted-foreground" aria-live="polite">
+              Brouillon enregistré à{" "}
+              {new Date(draftSavedAt).toLocaleTimeString("fr-FR", {
+                hour: "2-digit", minute: "2-digit",
+              })}
+            </p>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6 md:space-y-8">
-          
-          {/* MOBILE: Navigation par étapes */}
-          <div className="md:hidden">
-            
-            {/* Étape 1: Photos */}
-            {currentStep === 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Camera className="w-5 h-5" />
-                    Photos de votre article
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    Des photos de qualité augmentent vos chances de vente
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  
-                  {imagePreviews.length > 0 && (
-                    <ScrollArea className="w-full whitespace-nowrap">
-                      <div className="flex gap-2 pb-2">
-                        {imagePreviews.map((image, index) => (
-                          <div key={index} className="relative flex-shrink-0">
-                            <img 
-                              src={image} 
-                              alt={`Image ${index + 1}`}
-                              className="w-24 h-24 object-cover rounded-lg border"
-                            />
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="icon"
-                              className="absolute -top-2 -right-2 h-6 w-6"
-                              onClick={() => removeImage(index)}
-                              disabled={uploading}
-                            >
-                              <X className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    </ScrollArea>
-                  )}
-                  
-                  {imagePreviews.length < 8 && (
-                    <label className="block border-2 border-dashed border-primary/25 rounded-lg p-8 text-center cursor-pointer hover:bg-primary/5 transition-colors">
-                      <Upload className="h-8 w-8 text-primary mx-auto mb-2" />
-                      <p className="text-sm font-medium">Touchez pour ajouter des photos</p>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Formats JPG, PNG - Max 8 photos
-                      </p>
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handleImageUpload}
-                        disabled={uploading}
-                      />
-                    </label>
-                  )}
-                  
-                  {/* Indicateur simple */}
-                  <div className="flex items-center justify-center gap-2">
-                    <span className="text-sm text-muted-foreground">
-                      {imagePreviews.length}/8 photos ajoutées
-                    </span>
-                    {uploading && (
-                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Étape 2: Informations générales */}
-            {currentStep === 1 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <CheckCircle className="w-5 h-5" />
-                    Informations générales
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  
-                  <div>
-                    <Label htmlFor="mobile-title">Titre de l'annonce *</Label>
-                    <Input
-                      id="mobile-title"
-                      placeholder="Ex: iPhone 13 Pro Max 256GB neuf"
-                      value={formData.title}
-                      onChange={(e) => handleInputChange("title", e.target.value)}
-                      required
-                      maxLength={100}
-                      className="text-base"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Titre accrocheur et précis
-                    </p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="mobile-description">Description *</Label>
-                    <Textarea
-                      id="mobile-description"
-                      placeholder="État, caractéristiques, raison de la vente..."
-                      rows={4}
-                      value={formData.description}
-                      onChange={(e) => handleInputChange("description", e.target.value)}
-                      required
-                      maxLength={2000}
-                      className="text-base resize-none"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {formData.description.length}/2000 caractères
-                    </p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="mobile-price">Prix (F CFA) *</Label>
-                    <Input
-                      id="mobile-price"
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      step="100"
-                      placeholder="450000"
-                      value={formData.price}
-                      onChange={(e) => handleInputChange("price", e.target.value)}
-                      required
-                      className="text-base"
-                    />
-                  </div>
-
-                  <div>
-                    <Label htmlFor="mobile-category">Catégorie *</Label>
-                    <Select value={formData.category} onValueChange={(value) => handleInputChange("category", value)}>
-                      <SelectTrigger className="text-base">
-                        <SelectValue placeholder="Choisir une catégorie" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories.map((category) => (
-                          <SelectItem key={category.id} value={category.name}>
-                            {category.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div>
-                    <Label>État de l'article</Label>
-                    <RadioGroup 
-                      value={formData.condition} 
-                      onValueChange={(value) => handleInputChange("condition", value)}
-                      className="flex flex-col gap-3 mt-2"
-                    >
-                      <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                        <RadioGroupItem value="new" id="mobile-new" />
-                        <Label htmlFor="mobile-new" className="font-normal flex-1">
-                          <span className="block font-medium">Neuf</span>
-                          <span className="text-xs text-muted-foreground">Jamais utilisé, emballage d'origine</span>
-                        </Label>
-                      </div>
-                      <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                        <RadioGroupItem value="used" id="mobile-used" />
-                        <Label htmlFor="mobile-used" className="font-normal flex-1">
-                          <span className="block font-medium">Occasion</span>
-                          <span className="text-xs text-muted-foreground">Déjà utilisé, bon état général</span>
-                        </Label>
-                      </div>
-                    </RadioGroup>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Étape 3: Localisation */}
-            {currentStep === 2 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <MapPin className="w-5 h-5" />
-                    Localisation
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    Indiquez où se trouve votre article
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  
-                  <div>
-                    <Label htmlFor="mobile-location">Ville / Quartier *</Label>
-                    <Input
-                      id="mobile-location"
-                      placeholder="Ex: Ouagadougou - Secteur 15"
-                      value={formData.location}
-                      onChange={(e) => handleLocationInput(e.target.value)}
-                      required
-                      className="text-base"
-                    />
-                  </div>
-                  
-                  <div>
-                    <p className="text-sm font-medium mb-3">Villes principales :</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {burkinaCities.slice(0, 8).map((city) => (
-                        <Button
-                          key={city}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="justify-start text-sm"
-                          onClick={() => selectSuggestedCity(city)}
-                        >
-                          {city}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                  
-                  <div className="bg-blue-50 p-3 rounded-lg">
-                    <p className="text-xs text-blue-800">
-                      💡 <strong>Conseil :</strong> Précisez votre quartier pour faciliter les rencontres avec les acheteurs
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Étape 4: Contact */}
-            {currentStep === 3 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Eye className="w-5 h-5" />
-                    Contact et finalisation
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                  
-                  <div>
-                    <Label htmlFor="mobile-phone">Numéro de téléphone *</Label>
-                    <Input
-                      id="mobile-phone"
-                      type="tel"
-                      inputMode="tel"
-                      placeholder="+226 70 12 34 56"
-                      value={formData.phone}
-                      onChange={(e) => handleInputChange("phone", e.target.value)}
-                      required
-                      className="text-base"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Les acheteurs vous contacteront sur ce numéro
-                    </p>
-                  </div>
-
-                  {/* Récapitulatif */}
-                  <div className="bg-muted/30 p-4 rounded-lg">
-                    <h3 className="font-medium mb-3">Récapitulatif</h3>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Photos :</span>
-                        <span>{imagePreviews.length} ajoutée(s)</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Titre :</span>
-                        <span className="text-right max-w-[150px] truncate">{formData.title || "Non renseigné"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Prix :</span>
-                        <span>{formData.price ? `${formData.price} XOF` : "Non renseigné"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Catégorie :</span>
-                        <span>{formData.category || "Non choisie"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Lieu :</span>
-                        <span className="text-right max-w-[150px] truncate">{formData.location || "Non indiqué"}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions finales */}
-                  <div className="space-y-3">
-                    <Button 
-                      type="button" 
-                      variant="outline" 
-                      className="w-full"
-                      onClick={handlePreview}
-                      disabled={!canShowPreview() || uploading}
-                    >
-                      <Eye className="h-4 w-4 mr-2" />
-                      Voir l'aperçu
-                    </Button>
-                    
-                    <Button 
-                      type="submit" 
-                      className="w-full"
-                      disabled={creatingListing || uploading || !user}
-                      size="lg"
-                    >
-                      {creatingListing || uploading ? "Publication en cours..." : "Publier l'annonce"}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
-          {/* DESKTOP: Interface complète */}
-          <div className="hidden md:block space-y-8">
-            
-            <Card>
-              <CardHeader>
-                <CardTitle>Photos de votre article</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    {imagePreviews.map((image, index) => (
-                      <div key={index} className="relative group">
-                        <img 
-                          src={image} 
-                          alt={`Image ${index + 1}`}
-                          className="w-full h-24 object-cover rounded-lg border"
-                        />
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="icon"
-                          className="absolute -top-2 -right-2 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => removeImage(index)}
-                          disabled={uploading}
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
-                    
-                    {imagePreviews.length < 8 && (
-                      <label className="border-2 border-dashed border-muted-foreground/25 rounded-lg h-24 flex flex-col items-center justify-center cursor-pointer hover:bg-muted/50 transition-colors">
-                        <Upload className="h-6 w-6 text-muted-foreground mb-1" />
-                        <span className="text-xs text-muted-foreground">Ajouter</span>
-                        <input
-                          type="file"
-                          multiple
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handleImageUpload}
-                          disabled={uploading}
-                        />
-                      </label>
-                    )}
-                  </div>
-                  
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-muted-foreground">
-                      Ajoutez jusqu'à 8 photos de qualité (formats JPG, PNG) - {imagePreviews.length}/8
-                    </p>
-                    {uploading && (
-                      <div className="flex items-center gap-2 text-sm text-primary">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Informations générales</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                
-                <div>
-                  <Label htmlFor="title">Titre de l'annonce *</Label>
-                  <Input
-                    id="title"
-                    placeholder="Ex: iPhone 13 Pro Max 256GB, État neuf avec accessoires"
-                    value={formData.title}
-                    onChange={(e) => handleInputChange("title", e.target.value)}
-                    required
-                    maxLength={100}
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Soyez précis et attractif - ce titre apparaîtra dans les résultats de recherche
-                  </p>
-                </div>
-
-                <div>
-                  <Label htmlFor="description">Description complète *</Label>
-                  <Textarea
-                    id="description"
-                    placeholder="Décrivez votre article en détail : état, caractéristiques, raison de la vente..."
-                    rows={5}
-                    value={formData.description}
-                    onChange={(e) => handleInputChange("description", e.target.value)}
-                    required
-                    maxLength={2000}
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Une description détaillée augmente vos chances de vente ({formData.description.length}/2000)
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="price">Prix de vente (F CFA) *</Label>
-                    <Input
-                      id="price"
-                      type="number"
-                      min="0"
-                      step="100"
-                      placeholder="Ex: 450000"
-                      value={formData.price}
-                      onChange={(e) => handleInputChange("price", e.target.value)}
-                      required
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Prix en Francs CFA (F CFA)
-                    </p>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="category">Catégorie *</Label>
-                    <Select value={formData.category} onValueChange={(value) => handleInputChange("category", value)}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Sélectionner une catégorie" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories.map((category) => (
-                          <SelectItem key={category.id} value={category.name}>
-                            {category.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div>
-                  <Label htmlFor="location">Où se trouve votre article ? *</Label>
-                  <div className="space-y-3">
-                    <Input
-                      id="location"
-                      placeholder="Ex: Ouagadougou - Secteur 15, Bobo-Dioulasso - Quartier Diarradougou..."
-                      value={formData.location}
-                      onChange={(e) => handleLocationInput(e.target.value)}
-                      required
-                    />
-                    
-                    <div className="flex flex-wrap gap-2">
-                      <span className="text-sm text-muted-foreground self-center">Villes principales :</span>
-                      {burkinaCities.slice(0, 6).map((city) => (
-                        <Button
-                          key={city}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-3 text-xs"
-                          onClick={() => selectSuggestedCity(city)}
-                        >
-                          {city}
-                        </Button>
-                      ))}
-                    </div>
-                    
-                    <p className="text-xs text-muted-foreground">
-                      Précisez votre quartier ou secteur pour faciliter les rencontres avec les acheteurs
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <Label>Dans quel état est votre article ?</Label>
-                  <RadioGroup 
-                    value={formData.condition} 
-                    onValueChange={(value) => handleInputChange("condition", value)}
-                    className="flex gap-8 mt-3"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="new" id="new" />
-                      <Label htmlFor="new" className="font-normal">
-                        Neuf
-                        <span className="block text-xs text-muted-foreground">Jamais utilisé, encore emballé</span>
-                      </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="used" id="used" />
-                      <Label htmlFor="used" className="font-normal">
-                        Occasion
-                        <span className="block text-xs text-muted-foreground">Déjà utilisé, en bon état</span>
-                      </Label>
-                    </div>
-                  </RadioGroup>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Vos informations de contact</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div>
-                  <Label htmlFor="phone">Numéro de téléphone *</Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    placeholder="+226 70 12 34 56"
-                    value={formData.phone}
-                    onChange={(e) => handleInputChange("phone", e.target.value)}
-                    required
-                  />
-                  <p className="text-sm text-muted-foreground mt-2">
-                    Ce numéro sera visible par les acheteurs intéressés pour vous contacter directement. 
-                    Assurez-vous qu'il soit correct et actif.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="flex gap-4">
-              <Button 
-                type="button" 
-                variant="outline" 
-                className="flex-1"
-                onClick={handlePreview}
-                disabled={!canShowPreview() || uploading}
-                title={!canShowPreview() ? "Remplissez les champs obligatoires pour voir l'aperçu" : "Voir comment votre annonce apparaîtra aux acheteurs"}
-              >
-                <Eye className="h-4 w-4 mr-2" />
-                {canShowPreview() ? "Aperçu" : "Aperçu (champs requis)"}
-              </Button>
-              <Button 
-                type="submit" 
-                className="flex-1"
-                disabled={creatingListing || uploading || !user}
-              >
-                {creatingListing || uploading ? "Publication en cours..." : "Publier l'annonce"}
-              </Button>
-            </div>
-
-            <div className="text-center">
-              <p className="text-sm text-muted-foreground">
-                En publiant cette annonce, vous acceptez nos conditions d'utilisation. 
-                Votre annonce sera visible immédiatement après validation.
-              </p>
-            </div>
-          </div>
-
-          {/* MOBILE: Navigation entre étapes */}
-          <div className="fixed bottom-0 left-0 right-0 z-50 bg-background border-t border-border p-4 md:hidden">
-            <div className="container mx-auto max-w-md">
-              <div className="flex gap-3">
-                {currentStep > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    onClick={goToPreviousStep}
-                    className="flex-1"
-                  >
-                    <ChevronLeft className="w-4 h-4 mr-1" />
-                    Précédent
-                  </Button>
-                )}
-                
-                {currentStep < 3 ? (
-                  <Button
-                    type="button"
-                    size="lg"
-                    onClick={goToNextStep}
-                    disabled={!getStepValidation()[currentStep]}
-                    className="flex-1"
-                  >
-                    Suivant
-                    <ChevronRight className="w-4 h-4 ml-1" />
-                  </Button>
-                ) : (
-                  <Button 
-                    type="submit" 
-                    size="lg"
-                    disabled={creatingListing || uploading || !user || !getStepValidation().every(Boolean)}
-                    className="flex-1"
-                  >
-                    {creatingListing || uploading ? "Publication..." : "Publier"}
-                  </Button>
-                )}
-              </div>
-              
-              {!getStepValidation()[currentStep] && (
-                <p className="text-xs text-center text-red-600 mt-2">
-                  {currentStep === 0 && "Ajoutez au moins une photo"}
-                  {currentStep === 1 && "Remplissez tous les champs obligatoires"}
-                  {currentStep === 2 && "Indiquez votre localisation"}
-                  {currentStep === 3 && "Saisissez votre numéro de téléphone"}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="h-20 md:hidden" />
-        </form>
-      </main>
-
-      {showPreview && (
-        <ListingPreview
-          formData={{
-            title: formData.title,
-            description: formData.description,
-            price: formData.price,
-            category: formData.category,
-            location: formData.location,
-            condition: formData.condition,
-            phone: formData.phone,
-            imageUrls: imagePreviews
-          }}
-          isOpen={showPreview}
-          onClose={() => setShowPreview(false)}
-          userFullName={user?.user_metadata?.full_name || user?.email?.split('@')[0] || "Utilisateur"}
+        <ListingFormWizard
+          mode="publish"
+          formData={formData}
+          onFieldChange={handleFieldChange}
+          photos={photos}
+          onPhotosChange={setPhotos}
+          onSubmit={handleSubmit}
+          submitting={creatingListing || uploading || checkingDuplicate}
+          submittingLabel={checkingDuplicate ? "Vérification…" : uploading ? "Envoi des photos…" : "Publication en cours…"}
+          submitDisabled={!user}
+          submitDisabledReason={!user ? "Connectez-vous pour publier votre annonce." : undefined}
+          sellerName={sellerName}
+          banner={banner}
         />
-      )}
 
-      <div className="hidden md:block">
+        {/* V5 zone 4 : avertissement doublon probable, choix explicite */}
+        <AlertDialog
+          open={duplicateWarning !== null}
+          onOpenChange={(open) => { if (!open) setDuplicateWarning(null); }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {duplicateWarning?.some((m) => m.listing.id === duplicate?.sourceListingId)
+                  ? "C'est l'annonce que vous avez dupliquée"
+                  : "Une annonce similaire est déjà active"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {duplicateWarning?.some((m) => m.listing.id === duplicate?.sourceListingId)
+                  ? "Vous êtes parti d'une duplication volontaire : l'annonce d'origine ci-dessous est toujours active. Publier créera une deuxième annonce très proche. Vous pouvez publier quand même, ou retourner modifier le titre, le prix ou la description pour la différencier."
+                  : "Une de vos annonces actives ressemble beaucoup à celle-ci. Publier créera une deuxième annonce très proche. Vous pouvez publier quand même, ou retourner modifier le titre, le prix ou la description."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul className="space-y-2">
+              {(duplicateWarning ?? []).map((match) => (
+                <li key={match.listing.id} className="rounded-lg border border-border bg-card px-3.5 py-2.5">
+                  <a
+                    href={`/listing/${match.listing.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-body font-semibold text-primary hover:underline"
+                  >
+                    {match.listing.title}
+                  </a>
+                  <p className="tnum mt-0.5 text-meta text-muted-foreground">
+                    {typeof match.listing.price === "number"
+                      ? `${match.listing.price.toLocaleString("fr-FR").replace(/,/g, " ")} F CFA`
+                      : "Prix non renseigné"}
+                    {match.listing.location ? ` · ${match.listing.location}` : ""}
+                    {match.listing.created_at
+                      ? ` · publiée le ${new Date(match.listing.created_at).toLocaleDateString("fr-FR")}`
+                      : ""}
+                  </p>
+                  <p className="mt-0.5 text-meta text-muted-foreground">
+                    {match.reasons.join(" · ")}
+                    {match.listing.id === duplicate?.sourceListingId
+                      ? " · annonce d'origine de la duplication"
+                      : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Retourner modifier</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  duplicateAcknowledgedFor.current = duplicateFingerprint();
+                  setDuplicateWarning(null);
+                  void publishListing();
+                }}
+              >
+                Publier quand même
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </main>
+      <div className="pb-24 lg:pb-0">
         <Footer />
       </div>
     </div>

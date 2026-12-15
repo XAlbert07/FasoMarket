@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertCircle, ZoomIn } from 'lucide-react';
+import { ecoImageUrl, isEcoModeActive, subscribeEcoMode } from '@/lib/ecoMode';
 
 interface OptimizedImageDisplayProps {
   src: string;
@@ -28,14 +29,24 @@ export const OptimizedImageDisplay = ({
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [imageSrc, setImageSrc] = useState<string>('');
-  const [isInView, setIsInView] = useState(priority);
+  // Mode éco-données (V5) : images réduites, pas de préchargement prioritaire.
+  const [ecoActive, setEcoActive] = useState<boolean>(() => isEcoModeActive());
+  const [ecoFailedSrc, setEcoFailedSrc] = useState<string | null>(null);
+  const [isInView, setIsInView] = useState(priority && !isEcoModeActive());
+
+  useEffect(() => {
+    const refresh = () => setEcoActive(isEcoModeActive());
+    refresh();
+    return subscribeEcoMode(refresh);
+  }, []);
   const [fallbackAttempts, setFallbackAttempts] = useState(0);
   const imgRef = useRef<HTMLImageElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const loadedSrcRef = useRef<string | null>(null);
 
   // Intersection Observer pour lazy loading
   useEffect(() => {
-    if (priority) return;
+    if (priority && !ecoActive) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -46,7 +57,7 @@ export const OptimizedImageDisplay = ({
           }
         });
       },
-      { rootMargin: '50px' }
+      { rootMargin: ecoActive ? '0px' : '50px' }
     );
 
     if (containerRef.current) {
@@ -54,7 +65,7 @@ export const OptimizedImageDisplay = ({
     }
 
     return () => observer.disconnect();
-  }, [priority]);
+  }, [priority, ecoActive]);
 
   // Fonction améliorée pour détecter et construire les URLs de variants
   const getImageUrl = (url: string, requestedQuality: string): string => {
@@ -85,21 +96,40 @@ export const OptimizedImageDisplay = ({
     );
   };
 
-  // Déterminer l'URL selon la qualité demandée
+  // Déterminer l'URL selon la qualité demandée. En mode éco, la qualité
+  // est plafonnée et l'URL Storage passe par la transformation réduite
+  // (largeur/qualité basses) ; toute autre URL reste inchangée.
   useEffect(() => {
     if (!isInView) return;
+    // Image déjà affichée : ne pas la retélécharger pour un changement
+    // de mode éco en cours de lecture.
+    if (loadedSrcRef.current === src) return;
 
-    const url = getImageUrl(src, quality);
+    const ecoQuality =
+      quality === 'original' || quality === 'large' ? 'medium' : quality;
+    const ecoWidth = quality === 'thumbnail' ? 240 : 720;
+    const base = getImageUrl(src, ecoActive ? ecoQuality : quality);
+    const url =
+      ecoActive && ecoFailedSrc !== src ? ecoImageUrl(base, ecoWidth) : base;
     setImageSrc(url);
     setFallbackAttempts(0);
-  }, [src, quality, isInView]);
+  }, [src, quality, isInView, ecoActive, ecoFailedSrc]);
 
   const handleImageLoad = () => {
+    loadedSrcRef.current = src;
     setIsLoading(false);
     setHasError(false);
   };
 
   const handleImageError = () => {
+    // Transformation éco refusée (ex. non activée sur le projet Storage) :
+    // revenir immédiatement à l'URL normale, sans réessayer l'éco pour
+    // cette image.
+    if (ecoActive && ecoFailedSrc !== src && imageSrc.includes('/render/image/')) {
+      setEcoFailedSrc(src);
+      setImageSrc(getImageUrl(src, quality));
+      return;
+    }
     // Système de fallback intelligent
     if (fallbackAttempts >= 3) {
       // Après 3 tentatives, abandonner
@@ -136,9 +166,13 @@ export const OptimizedImageDisplay = ({
       ref={containerRef}
       className={`relative overflow-hidden ${aspectRatioClass} ${className}`}
     >
-      {isLoading && !hasError && (
-        <Skeleton className="absolute inset-0 w-full h-full" />
-      )}
+      {isLoading && !hasError &&
+        (ecoActive ? (
+          // Placeholder sobre, sans animation, en mode éco.
+          <div className="absolute inset-0 h-full w-full bg-muted" aria-hidden="true" />
+        ) : (
+          <Skeleton className="absolute inset-0 w-full h-full" />
+        ))}
 
       {hasError && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-muted text-muted-foreground">
@@ -156,7 +190,7 @@ export const OptimizedImageDisplay = ({
             className={`w-full h-full object-cover transition-all duration-300 ${
               isLoading ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
             } ${enableZoom ? 'cursor-zoom-in hover:scale-105' : ''}`}
-            loading={priority ? 'eager' : 'lazy'}
+            loading={priority && !ecoActive ? 'eager' : 'lazy'}
             decoding="async"
             onLoad={handleImageLoad}
             onError={handleImageError}
@@ -184,14 +218,27 @@ export const OptimizedImageDisplay = ({
 
 export const useProgressiveImage = (lowQualitySrc: string, highQualitySrc: string) => {
   const [src, setSrc] = useState(lowQualitySrc);
+  const [ecoActive, setEcoActive] = useState<boolean>(() => isEcoModeActive());
 
   useEffect(() => {
+    const refresh = () => setEcoActive(isEcoModeActive());
+    refresh();
+    return subscribeEcoMode(refresh);
+  }, []);
+
+  useEffect(() => {
+    // Mode éco : on garde la version légère, aucun préchargement HD.
+    if (ecoActive) {
+      setSrc(ecoImageUrl(lowQualitySrc));
+      return;
+    }
+    setSrc(lowQualitySrc);
     const img = new Image();
     img.src = highQualitySrc;
     img.onload = () => {
       setSrc(highQualitySrc);
     };
-  }, [highQualitySrc]);
+  }, [lowQualitySrc, highQualitySrc, ecoActive]);
 
   return src;
 };

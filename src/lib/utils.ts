@@ -1,5 +1,23 @@
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { extendTailwindMerge } from "tailwind-merge"
+
+// Échelle typographique V3/V4 : sans cette déclaration, tailwind-merge
+// confond text-button (taille) avec text-primary-foreground (couleur)
+// et supprime la couleur du texte des boutons.
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          text: [
+            "caption", "meta", "ui", "body", "card", "price", "button",
+            "nav", "section", "page", "page-lg",
+          ],
+        },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

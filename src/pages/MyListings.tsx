@@ -1,12 +1,32 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  AlertCircle,
+  Copy,
+  Download,
+  Eye,
+  Heart,
+  MessageCircle,
+  MoreVertical,
+  Package,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  SearchX,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import { Header } from "@/components/Header";
-import { Card, CardContent } from "@/components/ui/card";
+import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import OwnerListingCard from "@/components/listings/OwnerListingCard";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,584 +37,758 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { 
-  Plus, 
-  MoreVertical, 
-  Eye, 
-  Edit, 
-  Trash2, 
-  Package, 
-  TrendingUp, 
-  Play, 
-  Pause, 
-  Shield, 
-  AlertTriangle,
-  MessageCircle,
-  ChevronDown
-} from "lucide-react";
-import { useListings, useCreateListing } from "@/hooks/useListings";
+import OwnerListingCard from "@/components/listings/OwnerListingCard";
+// V5 zone 4 : score qualité, affiche QR, statistiques + export CSV
+import QualityScore from "@/components/publish/QualityScore";
+import QrPosterButton from "@/components/listing-detail/QrPosterButton";
+import {
+  aggregateSellerStats, downloadListingsCsv, type SellerStatListing,
+} from "@/lib/sellerStats";
+import {
+  AccountPageHeader,
+  EmptyState,
+  FilterChip,
+  ListingGridSkeleton,
+  LoginRequired,
+  SearchField,
+  SortSelect,
+  normalizeText,
+} from "@/components/account/account-ui";
+import { saveDuplicateDraft } from "@/components/account/publish-draft";
+import { useCreateListing, useListings } from "@/hooks/useListings";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
-import { Link } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import type { Listing } from "@/types/database";
+
+type StatusFilter = "all" | "active" | "suspended" | "sold" | "expired";
+type SortKey = "recent" | "views" | "price_asc" | "price_desc";
+
+const STATUS_LABELS: Record<Exclude<StatusFilter, "all">, string> = {
+  active: "Actives",
+  suspended: "Suspendues",
+  sold: "Vendues",
+  expired: "Expirées",
+};
+
+const statusBadge = (listing: Listing) => {
+  const base =
+    "inline-flex items-center rounded-md px-2 py-1 text-caption font-semibold leading-4 shadow-sm";
+  switch (listing.status) {
+    case "active":
+      return <span className={cn(base, "bg-primary text-primary-foreground")}>Active</span>;
+    case "sold":
+      return <span className={cn(base, "bg-pine text-pine-foreground")}>Vendue</span>;
+    case "expired":
+      return (
+        <span className={cn(base, "border border-border bg-card text-muted-foreground")}>
+          Expirée
+        </span>
+      );
+    case "suspended":
+      if (listing.suspension_type === "admin") {
+        return (
+          <span className={cn(base, "bg-destructive text-destructive-foreground")}>
+            Suspendue par l'administration
+          </span>
+        );
+      }
+      if (listing.suspension_type === "system") {
+        return (
+          <span className={cn(base, "bg-destructive text-destructive-foreground")}>
+            Suspendue (système)
+          </span>
+        );
+      }
+      return (
+        <span className={cn(base, "border border-amber/60 bg-amber-soft text-amber-foreground")}>
+          En pause
+        </span>
+      );
+    default:
+      return (
+        <span className={cn(base, "border border-border bg-card text-foreground")}>
+          {listing.status}
+        </span>
+      );
+  }
+};
+
+const canReactivate = (listing: Listing): boolean =>
+  listing.status === "suspended" &&
+  listing.suspension_type !== "admin" &&
+  listing.suspension_type !== "system";
+
+const suspensionExplanation = (listing: Listing): string | undefined => {
+  if (listing.status !== "suspended") return undefined;
+  if (listing.suspension_type === "admin") {
+    const until = listing.suspended_until
+      ? ` jusqu'au ${new Date(listing.suspended_until).toLocaleDateString("fr-FR")}`
+      : "";
+    const reason = listing.suspension_reason ? ` Motif : ${listing.suspension_reason}` : "";
+    return `Suspendue par l'administration${until}.${reason}`;
+  }
+  if (listing.suspension_type === "system") {
+    return "Suspendue automatiquement par le système. Contactez le support pour la faire vérifier.";
+  }
+  return "Mise en pause par vous. Elle n'est plus visible par les acheteurs, réactivez-la quand vous voulez.";
+};
 
 const MyListings = () => {
   const { user } = useAuthContext();
   const { toast } = useToast();
-  
-  const { 
-    listings, 
-    loading, 
-    error, 
-    clearListings,
-    fetchUserListings 
-  } = useListings();
+  const navigate = useNavigate();
+  const { listings, loading, error, clearListings, fetchUserListings } = useListings();
   const { deleteListing } = useCreateListing();
-  const [activeTab, setActiveTab] = useState("all");
-  const [operationLoading, setOperationLoading] = useState<string | null>(null);
-  const [isMobileTabsOpen, setIsMobileTabsOpen] = useState(false);
-  
-  // État pour le dialogue de confirmation de suppression
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [listingToDelete, setListingToDelete] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sort, setSort] = useState<SortKey>("recent");
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const [listingToDelete, setListingToDelete] = useState<Listing | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [favoritesByListing, setFavoritesByListing] = useState<Record<string, number> | null>(null);
 
   useEffect(() => {
-    if (user?.id) {
-      fetchUserListings(user.id);
-    } else {
-      clearListings();
-    }
+    if (user?.id) fetchUserListings(user.id);
+    else clearListings();
   }, [user?.id, fetchUserListings, clearListings]);
 
-  const userListings = listings;
-  
-  const activeListings = userListings.filter(listing => listing.status === 'active');
-  const suspendedListings = userListings.filter(listing => listing.status === 'suspended');
-
-  const canUserReactivateListing = (listing: any): boolean => {
-    if (listing.status !== 'suspended') {
-      return false;
+  /* Favoris reçus : comptage réel dans la table favorites, par annonce. */
+  useEffect(() => {
+    const ids = listings.map((l) => l.id);
+    if (ids.length === 0) {
+      setFavoritesByListing({});
+      return;
     }
+    let cancelled = false;
+    supabase
+      .from("favorites")
+      .select("listing_id")
+      .in("listing_id", ids)
+      .then(({ data, error: favError }) => {
+        if (cancelled) return;
+        if (favError || !data) {
+          setFavoritesByListing(null);
+          return;
+        }
+        const counts: Record<string, number> = {};
+        ids.forEach((id) => {
+          counts[id] = 0;
+        });
+        data.forEach((row: { listing_id: string }) => {
+          counts[row.listing_id] = (counts[row.listing_id] ?? 0) + 1;
+        });
+        setFavoritesByListing(counts);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [listings]);
 
-    if (!listing.suspension_type || listing.suspension_type === 'user') {
-      return true;
-    }
+  const counts = useMemo(() => {
+    const byStatus: Record<StatusFilter, number> = {
+      all: listings.length,
+      active: 0,
+      suspended: 0,
+      sold: 0,
+      expired: 0,
+    };
+    listings.forEach((listing) => {
+      if (listing.status in byStatus) byStatus[listing.status as StatusFilter] += 1;
+    });
+    return byStatus;
+  }, [listings]);
 
-    return listing.suspension_type !== 'admin' && listing.suspension_type !== 'system';
-  };
+  const totalViews = useMemo(
+    () => listings.reduce((sum, listing) => sum + (listing.views_count || 0), 0),
+    [listings]
+  );
+  const totalFavoritesReceived = useMemo(
+    () =>
+      favoritesByListing
+        ? Object.values(favoritesByListing).reduce((sum, n) => sum + n, 0)
+        : null,
+    [favoritesByListing]
+  );
 
-  const getSuspensionExplanation = (listing: any): string => {
-    if (listing.status !== 'suspended') return '';
+  /* V5 zone 4 : statistiques avancées + CSV, depuis les données déjà chargées. */
+  const statListings = useMemo<SellerStatListing[]>(
+    () =>
+      listings.map((listing) => ({
+        id: listing.id,
+        title: listing.title,
+        price: listing.price,
+        location: listing.location,
+        categoryName: listing.categories?.name ?? listing.category ?? "Non catégorisée",
+        status: listing.status,
+        views: listing.views_count || 0,
+        favorites: favoritesByListing ? (favoritesByListing[listing.id] ?? 0) : null,
+        createdAt: listing.created_at,
+      })),
+    [listings, favoritesByListing]
+  );
+  const sellerStats = useMemo(() => aggregateSellerStats(statListings), [statListings]);
 
-    const suspensionType = listing.suspension_type || 'user';
-    
-    switch (suspensionType) {
-      case 'admin':
-        const reason = listing.suspension_reason ? ` (${listing.suspension_reason})` : '';
-        const until = listing.suspended_until 
-          ? ` jusqu'au ${new Date(listing.suspended_until).toLocaleDateString('fr-FR')}`
-          : '';
-        return `Suspendu par l'administration${until}${reason}`;
-      
-      case 'system':
-        return `Suspendu automatiquement par le système. Contactez le support.`;
-      
-      case 'user':
+  const visibleListings = useMemo(() => {
+    const query = normalizeText(searchTerm);
+    const filtered = listings.filter((listing) => {
+      if (statusFilter !== "all" && listing.status !== statusFilter) return false;
+      if (!query) return true;
+      return [listing.title, listing.location ?? "", listing.category ?? listing.categories?.name ?? ""]
+        .some((field) => normalizeText(field).includes(query));
+    });
+    const sorted = [...filtered];
+    switch (sort) {
+      case "views":
+        sorted.sort((a, b) => (b.views_count || 0) - (a.views_count || 0));
+        break;
+      case "price_asc":
+        sorted.sort((a, b) => a.price - b.price);
+        break;
+      case "price_desc":
+        sorted.sort((a, b) => b.price - a.price);
+        break;
       default:
-        return `Mis en pause par vous-même. Vous pouvez le réactiver.`;
+        sorted.sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
     }
-  };
+    return sorted;
+  }, [listings, statusFilter, searchTerm, sort]);
 
-  const handlePauseListing = async (listingId: string) => {
+  const handlePause = async (listing: Listing) => {
     if (!user?.id) return;
-    
-    setOperationLoading(listingId);
+    setOperationId(listing.id);
     try {
-      const { error } = await supabase
-        .from('listings')
-        .update({ 
-          status: 'suspended',
-          suspension_type: 'user',
+      const { error: pauseError } = await supabase
+        .from("listings")
+        .update({
+          status: "suspended",
+          suspension_type: "user",
           suspended_by: user.id,
-          suspension_reason: 'Pause volontaire par le propriétaire',
-          updated_at: new Date().toISOString()
+          suspension_reason: "Pause volontaire par le propriétaire",
+          updated_at: new Date().toISOString(),
         })
-        .eq('id', listingId)
-        .eq('user_id', user.id);
-
-      if (error) throw error;
-
+        .eq("id", listing.id)
+        .eq("user_id", user.id);
+      if (pauseError) throw pauseError;
       fetchUserListings(user.id);
-      
       toast({
         title: "Annonce mise en pause",
-        description: "Votre annonce n'est plus visible par les acheteurs. Vous pouvez la réactiver à tout moment."
+        description: "Elle n'est plus visible par les acheteurs. Vous pouvez la réactiver à tout moment.",
       });
-    } catch (error) {
-      console.error('Erreur pause:', error);
-      toast({
-        title: "Erreur",
-        description: "Impossible de mettre en pause l'annonce",
-        variant: "destructive"
-      });
+    } catch {
+      toast({ title: "Erreur", description: "Impossible de mettre l'annonce en pause.", variant: "destructive" });
     } finally {
-      setOperationLoading(null);
+      setOperationId(null);
     }
   };
 
-  const handleResumeListing = async (listingId: string, listing: any) => {
+  const handleResume = async (listing: Listing) => {
     if (!user?.id) return;
-
-    if (!canUserReactivateListing(listing)) {
-      const explanation = getSuspensionExplanation(listing);
+    if (!canReactivate(listing)) {
       toast({
         title: "Réactivation impossible",
-        description: explanation,
-        variant: "destructive"
+        description: suspensionExplanation(listing),
+        variant: "destructive",
       });
       return;
     }
-    
-    setOperationLoading(listingId);
+    setOperationId(listing.id);
     try {
-      const { error } = await supabase
-        .from('listings')
-        .update({ 
-          status: 'active',
+      const { error: resumeError } = await supabase
+        .from("listings")
+        .update({
+          status: "active",
           suspension_type: null,
           suspended_by: null,
           suspension_reason: null,
           suspended_until: null,
           updated_at: new Date().toISOString(),
-          expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+          expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
         })
-        .eq('id', listingId)
-        .eq('user_id', user.id);
-
-      if (error) throw error;
-
+        .eq("id", listing.id)
+        .eq("user_id", user.id);
+      if (resumeError) throw resumeError;
       fetchUserListings(user.id);
-      
-      toast({
-        title: "Annonce réactivée",
-        description: "Votre annonce est de nouveau visible par les acheteurs"
-      });
-    } catch (error) {
-      console.error('Erreur réactivation:', error);
-      toast({
-        title: "Erreur",
-        description: "Impossible de réactiver l'annonce",
-        variant: "destructive"
-      });
+      toast({ title: "Annonce réactivée", description: "Elle est de nouveau visible par les acheteurs." });
+    } catch {
+      toast({ title: "Erreur", description: "Impossible de réactiver l'annonce.", variant: "destructive" });
     } finally {
-      setOperationLoading(null);
+      setOperationId(null);
     }
   };
 
-  const getStatusBadge = (status: string, suspensionType?: string) => {
-    switch (status) {
-      case 'active':
-        return <Badge className="bg-green-500/10 text-green-500 border-green-500/20">Actif</Badge>;
-      case 'sold':
-        return <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20">Vendu</Badge>;
-      case 'draft':
-        return <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">Brouillon</Badge>;
-      case 'expired':
-        return <Badge className="bg-gray-500/10 text-gray-500 border-gray-500/20">Expiré</Badge>;
-      case 'suspended':
-        if (suspensionType === 'admin') {
-          return <Badge className="bg-red-600/10 text-red-600 border-red-600/20">Suspendu par admin</Badge>;
-        } else if (suspensionType === 'system') {
-          return <Badge className="bg-purple-600/10 text-purple-600 border-purple-600/20">Suspendu (système)</Badge>;
-        }
-        return <Badge className="bg-orange-500/10 text-orange-500 border-orange-500/20">En pause</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
-    }
+  const handleDuplicate = (listing: Listing) => {
+    saveDuplicateDraft(listing);
+    toast({
+      title: "Brouillon préparé",
+      description: "Le formulaire de publication est pré-rempli avec cette annonce. Vérifiez puis publiez.",
+    });
+    navigate("/publish");
   };
 
-  // Ouvrir le dialogue de confirmation de suppression
-  const openDeleteDialog = (listingId: string) => {
-    setListingToDelete(listingId);
-    setDeleteDialogOpen(true);
-  };
-
-  // Confirmer la suppression
   const confirmDelete = async () => {
-    if (!listingToDelete) return;
-    
-    const success = await deleteListing(listingToDelete);
-    if (success && user?.id) {
+    if (!listingToDelete || !user?.id) return;
+    setDeleting(true);
+    const success = await deleteListing(listingToDelete.id);
+    setDeleting(false);
+    if (success) {
       fetchUserListings(user.id);
-      toast({
-        title: "Annonce supprimée",
-        description: "Votre annonce a été supprimée avec succès"
-      });
+      toast({ title: "Annonce supprimée", description: "L'annonce a été supprimée définitivement." });
+    } else {
+      toast({ title: "Erreur", description: "Impossible de supprimer l'annonce.", variant: "destructive" });
     }
-    
-    setDeleteDialogOpen(false);
     setListingToDelete(null);
   };
 
-  const getActionMenuItems = (listing: any) => {
-    const canReactivate = canUserReactivateListing(listing);
-    const isOperating = operationLoading === listing.id;
-
-    return (
-       <DropdownMenuContent align="end">
-        <DropdownMenuItem asChild> 
-          <Link to={`/listing/${listing.id}`} className="flex items-center gap-2">
-            <Eye className="h-4 w-4" />
-            Voir l'annonce
-          </Link>
-        </DropdownMenuItem> 
-
-        <DropdownMenuItem asChild>
-          <Link to={`/listing/${listing.id}`} className="flex items-center gap-2">
-            <TrendingUp className="h-4 w-4" />
-            Voir les détails
-          </Link>
-        </DropdownMenuItem>
-
-        <DropdownMenuSeparator />
-
-        {listing.status === 'active' && (
-          <DropdownMenuItem 
-            className="flex items-center gap-2"
-            onClick={() => handlePauseListing(listing.id)}
-            disabled={isOperating}
-          >
-            <Pause className="h-4 w-4" />
-            {isOperating ? "Pause en cours..." : "Mettre en pause"}
-          </DropdownMenuItem>
-        )}
-
-        {listing.status === 'suspended' && canReactivate && (
-          <DropdownMenuItem 
-            className="flex items-center gap-2 text-green-600"
-            onClick={() => handleResumeListing(listing.id, listing)}
-            disabled={isOperating}
-          >
-            <Play className="h-4 w-4" />
-            {isOperating ? "Réactivation..." : "Réactiver"}
-          </DropdownMenuItem>
-        )}
-
-        {listing.status === 'suspended' && !canReactivate && (
-          <DropdownMenuItem disabled className="flex items-center gap-2 text-muted-foreground">
-            <Shield className="h-4 w-4" />
-            Suspension administrative
-          </DropdownMenuItem>
-        )}
-
-        {(listing.status !== 'suspended' || canReactivate) && (
-          <DropdownMenuItem asChild>
-            <Link to={`/edit-listing/${listing.id}`} className="flex items-center gap-2">
-              <Edit className="h-4 w-4" />
-              Modifier
-            </Link>
-          </DropdownMenuItem>
-        )}
-
-        <DropdownMenuSeparator />
-
-        {listing.status === 'suspended' && !canReactivate && (
-          <>
-            <DropdownMenuItem asChild>
-              <Link to="/help-support" className="flex items-center gap-2 text-blue-600">
-                <MessageCircle className="h-4 w-4" />
-                Contacter le support
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-
-        <DropdownMenuItem 
-          className="text-destructive flex items-center gap-2"
-          onClick={() => openDeleteDialog(listing.id)}
-        >
-          <Trash2 className="h-4 w-4" />
-          Supprimer
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    );
-  };
-
-  const getListingsToShow = () => {
-    switch (activeTab) {
-      case 'active':
-        return activeListings;
-      case 'suspended':
-        return suspendedListings;
-      default:
-        return userListings;
-    }
-  };
-
-  const getActiveTabLabel = () => {
-    switch (activeTab) {
-      case 'all': return `Toutes (${userListings.length})`;
-      case 'active': return `Actives (${activeListings.length})`;
-      case 'suspended': return `Suspendues (${suspendedListings.length})`;
-      default: return 'Toutes';
-    }
-  };
-
-  if (loading) {
+  if (!user && !loading) {
     return (
       <div className="min-h-screen bg-background">
         <Header />
-        <main className="container mx-auto px-4 py-8">
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-            <p className="text-muted-foreground">Chargement de vos annonces...</p>
-          </div>
-        </main>
-        
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-background">
-        <Header />
-        <main className="container mx-auto px-4 py-8">
-          <div className="text-center py-12">
-            <Package className="h-12 w-12 text-red-500 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2 text-red-600">
-              Erreur de chargement
-            </h3>
-            <p className="text-muted-foreground mb-4">
-              {error}
-            </p>
-            <Button onClick={() => user?.id && fetchUserListings(user.id)}>
-              Réessayer
+        <main className="container mx-auto px-4 py-10">
+          <LoginRequired
+            icon={<Package className="h-6 w-6" strokeWidth={1.75} />}
+            title="Connexion requise"
+            description="Connectez-vous pour gérer vos annonces, suivre leurs vues et les modifier."
+          >
+            <Button asChild className="w-full">
+              <Link to="/login">Se connecter</Link>
             </Button>
-          </div>
+          </LoginRequired>
         </main>
-        
+        <Footer />
       </div>
     );
   }
 
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-background">
-        <Header />
-        <main className="container mx-auto px-4 py-8">
-          <div className="text-center py-12">
-            <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">
-              Connexion requise
-            </h3>
-            <p className="text-muted-foreground mb-4">
-              Vous devez être connecté pour voir vos annonces.
-            </p>
-            <Link to="/login">
-              <Button>Se connecter</Button>
-            </Link>
-          </div>
-        </main>
-        
-      </div>
-    );
-  }
+  const stats: { label: string; value: string }[] = [
+    { label: "Annonces actives", value: counts.active.toLocaleString("fr-FR") },
+    { label: "Vues totales", value: totalViews.toLocaleString("fr-FR") },
+    ...(totalFavoritesReceived !== null
+      ? [{ label: "Favoris reçus", value: totalFavoritesReceived.toLocaleString("fr-FR") }]
+      : []),
+    { label: "Annonces au total", value: counts.all.toLocaleString("fr-FR") },
+  ];
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      
-      <main className="container mx-auto px-4 py-8">
-        {/* En-tête adapté mobile */}
-        <div className="flex flex-col gap-4 mb-6 md:mb-8 md:flex-row md:justify-between md:items-center">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-heading font-bold mb-2">
-              Mes annonces
-            </h1>
-            <p className="text-sm md:text-base text-muted-foreground">
-              Gérez vos annonces et suivez vos ventes
-            </p>
-          </div>
-          <Link to="/publish">
-            <Button className="gap-2 w-full md:w-auto">
-              <Plus className="h-4 w-4" />
-              Nouvelle annonce
+
+      <main className="container mx-auto px-4 py-5 md:py-8">
+        <AccountPageHeader
+          title="Mes annonces"
+          subtitle={
+            loading
+              ? "Chargement de vos annonces…"
+              : counts.all === 0
+                ? "Vous n'avez pas encore publié d'annonce"
+                : `${counts.active} active${counts.active > 1 ? "s" : ""} sur ${counts.all} annonce${counts.all > 1 ? "s" : ""}`
+          }
+          action={
+            <Button asChild variant="amber" className="w-full sm:w-auto">
+              <Link to="/publish">
+                <Plus className="h-4 w-4" strokeWidth={2} />
+                Publier une annonce
+              </Link>
             </Button>
-          </Link>
-        </div>
+          }
+        />
 
-        {/* Statistiques adaptées mobile */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6 md:mb-8">
-          <Card>
-            <CardContent className="p-3 md:p-4 text-center">
-              <Package className="h-5 w-5 md:h-6 md:w-6 text-primary mx-auto mb-2" />
-              <div className="text-xl md:text-2xl font-bold">{userListings.length}</div>
-              <div className="text-xs md:text-sm text-muted-foreground">Total</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3 md:p-4 text-center">
-              <TrendingUp className="h-5 w-5 md:h-6 md:w-6 text-green-500 mx-auto mb-2" />
-              <div className="text-xl md:text-2xl font-bold">{activeListings.length}</div>
-              <div className="text-xs md:text-sm text-muted-foreground">Actives</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3 md:p-4 text-center">
-              <AlertTriangle className="h-5 w-5 md:h-6 md:w-6 text-orange-500 mx-auto mb-2" />
-              <div className="text-xl md:text-2xl font-bold">{suspendedListings.length}</div>
-              <div className="text-xs md:text-sm text-muted-foreground">Suspendues</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3 md:p-4 text-center">
-              <Eye className="h-5 w-5 md:h-6 md:w-6 text-blue-500 mx-auto mb-2" />
-              <div className="text-xl md:text-2xl font-bold">
-                {userListings.reduce((total, listing) => total + (listing.views_count || 0), 0)}
-              </div>
-              <div className="text-xs md:text-sm text-muted-foreground">Vues totales</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Navigation par onglets adaptée mobile */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-6">
-          <TabsList className="hidden md:flex">
-            <TabsTrigger value="all">Toutes ({userListings.length})</TabsTrigger>
-            <TabsTrigger value="active">Actives ({activeListings.length})</TabsTrigger>
-            <TabsTrigger value="suspended">
-              Suspendues ({suspendedListings.length})
-              {suspendedListings.some(l => l.suspension_type === 'admin') && (
-                <Shield className="h-3 w-3 ml-1 text-red-500" />
-              )}
-            </TabsTrigger>
-          </TabsList>
-
-          <div className="md:hidden relative">
-            <Button
-              variant="outline"
-              className="w-full justify-between"
-              onClick={() => setIsMobileTabsOpen(!isMobileTabsOpen)}
+        {error && !loading ? (
+          <div className="mt-6">
+            <EmptyState
+              icon={<AlertCircle className="h-6 w-6 text-destructive" strokeWidth={1.75} />}
+              title="Impossible de charger vos annonces"
+              description="La connexion au serveur a échoué. Vérifiez votre connexion puis réessayez."
             >
-              <span>{getActiveTabLabel()}</span>
-              <ChevronDown className={`h-4 w-4 transition-transform ${isMobileTabsOpen ? 'rotate-180' : ''}`} />
-            </Button>
-            
-            {isMobileTabsOpen && (
-              <div className="absolute top-full left-0 right-0 z-10 mt-2 bg-card border rounded-lg shadow-lg">
-                <div className="p-2 space-y-1">
-                  {[
-                    { key: 'all', label: `Toutes (${userListings.length})` },
-                    { key: 'active', label: `Actives (${activeListings.length})` },
-                    { 
-                      key: 'suspended', 
-                      label: `Suspendues (${suspendedListings.length})`,
-                      hasAdminSuspension: suspendedListings.some(l => l.suspension_type === 'admin')
-                    }
-                  ].map((tab) => (
-                    <Button
-                      key={tab.key}
-                      variant={activeTab === tab.key ? "default" : "ghost"}
-                      className="w-full justify-start"
-                      onClick={() => {
-                        setActiveTab(tab.key);
-                        setIsMobileTabsOpen(false);
-                      }}
+              <Button onClick={() => user?.id && fetchUserListings(user.id)}>Réessayer</Button>
+            </EmptyState>
+          </div>
+        ) : (
+          <>
+            {/* Statistiques réelles */}
+            <dl
+              className={cn(
+                "mt-6 grid gap-2.5 sm:gap-3",
+                stats.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3"
+              )}
+              aria-label="Statistiques de vos annonces"
+            >
+              {stats.map((stat) => (
+                <div key={stat.label} className="rounded-lg border border-border bg-card px-4 py-3.5">
+                  <dd className="tnum text-page font-bold leading-none text-foreground">
+                    {loading ? "—" : stat.value}
+                  </dd>
+                  <dt className="mt-1.5 text-meta text-muted-foreground">{stat.label}</dt>
+                </div>
+              ))}
+            </dl>
+
+            {/* V5 zone 4 : statistiques détaillées réelles + export CSV */}
+            {counts.all > 0 && !loading && (
+              <section aria-labelledby="my-listings-stats-title" className="mt-6 rounded-lg border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="my-listings-stats-title" className="section-rule text-section font-semibold text-foreground">
+                    Statistiques détaillées
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 font-semibold"
+                    onClick={() => downloadListingsCsv(statListings)}
+                  >
+                    <Download className="mr-1.5 h-4 w-4" strokeWidth={1.75} />
+                    Exporter en CSV
+                  </Button>
+                </div>
+                <p className="tnum mt-2 text-meta text-muted-foreground">
+                  {sellerStats.totalViews.toLocaleString("fr-FR")} vues au total
+                  {sellerStats.averageViews !== null &&
+                    `, soit ${sellerStats.averageViews.toLocaleString("fr-FR")} en moyenne par annonce`}
+                  {sellerStats.totalFavorites !== null &&
+                    ` · ${sellerStats.totalFavorites.toLocaleString("fr-FR")} favoris reçus`}
+                  . Le fichier CSV contient une ligne par annonce (titre, prix, ville,
+                  catégorie, statut, vues, favoris, date).
+                </p>
+                <div className="mt-5 grid gap-6 md:grid-cols-3">
+                  <div>
+                    <h3 className="text-ui font-semibold text-foreground">Annonces les plus vues</h3>
+                    {sellerStats.topByViews.length === 0 ? (
+                      <p className="mt-2 text-meta text-muted-foreground">
+                        Vos annonces n'ont pas encore reçu de vues.
+                      </p>
+                    ) : (
+                      <ul className="mt-3 space-y-3">
+                        {sellerStats.topByViews.map((item) => (
+                          <li key={item.id}>
+                            <div className="flex items-baseline justify-between gap-3">
+                              <Link to={`/listing/${item.id}`} className="min-w-0 truncate text-meta font-medium text-foreground underline-offset-4 hover:underline">
+                                {item.title}
+                              </Link>
+                              <span className="tnum shrink-0 text-meta font-semibold text-foreground">
+                                {item.views.toLocaleString("fr-FR")} vues
+                              </span>
+                            </div>
+                            <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${item.views} vues pour ${item.title}`}>
+                              <div
+                                className="h-full rounded-full bg-primary"
+                                style={{ width: `${Math.max(4, (item.views / Math.max(sellerStats.topByViews[0].views, 1)) * 100)}%` }}
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-ui font-semibold text-foreground">Répartition par catégorie</h3>
+                    <ul className="mt-3 space-y-2">
+                      {sellerStats.byCategory.map((row) => (
+                        <li key={row.categoryName} className="flex items-center gap-2 text-meta">
+                          <span className="w-28 shrink-0 truncate font-medium text-foreground">{row.categoryName}</span>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${row.count} annonces en ${row.categoryName}`}>
+                            <div className="h-full rounded-full bg-primary" style={{ width: `${sellerStats.total > 0 ? (row.count / sellerStats.total) * 100 : 0}%` }} />
+                          </div>
+                          <span className="tnum w-16 shrink-0 text-right text-muted-foreground">
+                            {row.count} · {row.views.toLocaleString("fr-FR")} vues
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <h3 className="mt-5 text-ui font-semibold text-foreground">Répartition par statut</h3>
+                    <ul className="mt-2 space-y-1 text-meta text-muted-foreground">
+                      {sellerStats.byStatus.map((row) => (
+                        <li key={row.status} className="tnum flex justify-between gap-3">
+                          <span>{row.label}</span>
+                          <span className="font-semibold text-foreground">{row.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-ui font-semibold text-foreground">Publications par mois</h3>
+                    {sellerStats.byMonth.length === 0 ? (
+                      <p className="mt-2 text-meta text-muted-foreground">Dates de publication indisponibles.</p>
+                    ) : (
+                      <ul className="mt-3 space-y-2">
+                        {sellerStats.byMonth.map((row) => (
+                          <li key={row.monthKey} className="flex items-center gap-2 text-meta">
+                            <span className="w-20 shrink-0 font-medium capitalize text-foreground">{row.label}</span>
+                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${row.count} annonces publiées en ${row.label}`}>
+                              <div
+                                className="h-full rounded-full bg-primary"
+                                style={{ width: `${Math.max(4, (row.count / Math.max(...sellerStats.byMonth.map((m) => m.count), 1)) * 100)}%` }}
+                              />
+                            </div>
+                            <span className="tnum w-8 shrink-0 text-right text-muted-foreground">{row.count}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {counts.all > 0 && (
+              <>
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <SearchField
+                    value={searchTerm}
+                    onChange={setSearchTerm}
+                    placeholder="Rechercher un titre, une ville…"
+                    label="Rechercher dans mes annonces"
+                    className="flex-1"
+                  />
+                  <SortSelect
+                    value={sort}
+                    onChange={(value) => setSort(value as SortKey)}
+                    label="Trier mes annonces"
+                    options={[
+                      { value: "recent", label: "Plus récentes" },
+                      { value: "views", label: "Plus vues" },
+                      { value: "price_asc", label: "Prix croissant" },
+                      { value: "price_desc", label: "Prix décroissant" },
+                    ]}
+                  />
+                </div>
+
+                <div
+                  className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1"
+                  role="group"
+                  aria-label="Filtrer par statut"
+                >
+                  <FilterChip active={statusFilter === "all"} onClick={() => setStatusFilter("all")}>
+                    Toutes ({counts.all})
+                  </FilterChip>
+                  {(Object.keys(STATUS_LABELS) as Exclude<StatusFilter, "all">[]).map((status) => (
+                    <FilterChip
+                      key={status}
+                      active={statusFilter === status}
+                      onClick={() => setStatusFilter(status)}
                     >
-                      {tab.label}
-                      {tab.hasAdminSuspension && (
-                        <Shield className="h-3 w-3 ml-2 text-red-500" />
-                      )}
-                    </Button>
+                      {STATUS_LABELS[status]} ({counts[status]})
+                      {status === "suspended" &&
+                        listings.some(
+                          (l) => l.status === "suspended" && l.suspension_type === "admin"
+                        ) && <Shield className="h-3.5 w-3.5 text-destructive" strokeWidth={1.75} />}
+                    </FilterChip>
                   ))}
                 </div>
-              </div>
+              </>
             )}
-          </div>
 
-          <TabsContent value={activeTab} className="mt-4">
-            {getListingsToShow().length === 0 ? (
-              <Card>
-                <CardContent className="text-center py-12">
-                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">
-                    Aucune annonce trouvée
-                  </h3>
-                  <p className="text-muted-foreground mb-4">
-                    {activeTab === 'all' 
-                      ? "Vous n'avez pas encore créé d'annonces." 
-                      : `Vous n'avez pas d'annonces ${
-                          activeTab === 'active' ? 'actives' : 
-                          'suspendues'
-                        }.`
-                    }
+            <div className="mt-4">
+              {loading ? (
+                <ListingGridSkeleton />
+              ) : counts.all === 0 ? (
+                <EmptyState
+                  icon={<Package className="h-6 w-6" strokeWidth={1.75} />}
+                  title="Aucune annonce pour le moment"
+                  description="Publiez votre première annonce : une photo claire, un prix juste et votre ville suffisent pour commencer à recevoir des messages."
+                >
+                  <Button asChild variant="amber">
+                    <Link to="/publish">
+                      <Plus className="h-4 w-4" strokeWidth={2} />
+                      Publier ma première annonce
+                    </Link>
+                  </Button>
+                </EmptyState>
+              ) : visibleListings.length === 0 ? (
+                <EmptyState
+                  icon={<SearchX className="h-6 w-6" strokeWidth={1.75} />}
+                  title="Aucune annonce ne correspond"
+                  description={
+                    searchTerm
+                      ? `Aucune annonce ne correspond à « ${searchTerm} » dans ce filtre.`
+                      : `Vous n'avez pas d'annonce ${statusFilter !== "all" ? STATUS_LABELS[statusFilter].toLowerCase() : ""} pour le moment.`
+                  }
+                >
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchTerm("");
+                      setStatusFilter("all");
+                    }}
+                  >
+                    Tout afficher
+                  </Button>
+                </EmptyState>
+              ) : (
+                <>
+                  {(searchTerm || statusFilter !== "all") && (
+                    <p className="tnum mb-3 text-ui text-muted-foreground" role="status">
+                      {visibleListings.length} annonce{visibleListings.length > 1 ? "s" : ""} sur{" "}
+                      {counts.all}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
+                    {visibleListings.map((listing) => {
+                      const operating = operationId === listing.id;
+                      const editable =
+                        listing.status !== "suspended" || canReactivate(listing);
+                      return (
+                        <OwnerListingCard
+                          key={listing.id}
+                          listing={listing}
+                          statusBadge={statusBadge(listing)}
+                          favoritesCount={favoritesByListing?.[listing.id]}
+                          suspensionExplanation={suspensionExplanation(listing)}
+                          adminHint={
+                            listing.status === "suspended" &&
+                            listing.suspension_type === "admin"
+                          }
+                          footerActions={
+                            <div className="flex flex-col gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <Button asChild variant="outline" size="sm" className="h-10 flex-1 px-2">
+                                <Link to={`/listing/${listing.id}`} aria-label={`Voir ${listing.title}`}>
+                                  <Eye className="h-4 w-4" strokeWidth={1.75} />
+                                  <span className="hidden sm:inline">Voir</span>
+                                </Link>
+                              </Button>
+                              {editable && (
+                                <Button asChild variant="outline" size="sm" className="h-10 flex-1 px-2">
+                                  <Link
+                                    to={`/edit-listing/${listing.id}`}
+                                    aria-label={`Modifier ${listing.title}`}
+                                  >
+                                    <Pencil className="h-4 w-4" strokeWidth={1.75} />
+                                    <span className="hidden sm:inline">Modifier</span>
+                                  </Link>
+                                </Button>
+                              )}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="outline"
+                                    size="icon"
+                                    className="h-10 w-10 shrink-0"
+                                    disabled={operating}
+                                    aria-label={`Autres actions pour ${listing.title}`}
+                                  >
+                                    <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuItem
+                                    className="gap-2"
+                                    onClick={() => handleDuplicate(listing)}
+                                  >
+                                    <Copy className="h-4 w-4" strokeWidth={1.75} />
+                                    Dupliquer l'annonce
+                                  </DropdownMenuItem>
+                                  {listing.status === "active" && (
+                                    <DropdownMenuItem
+                                      className="gap-2"
+                                      disabled={operating}
+                                      onClick={() => handlePause(listing)}
+                                    >
+                                      <Pause className="h-4 w-4" strokeWidth={1.75} />
+                                      {operating ? "Pause en cours…" : "Mettre en pause"}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {listing.status === "suspended" && canReactivate(listing) && (
+                                    <DropdownMenuItem
+                                      className="gap-2 text-primary"
+                                      disabled={operating}
+                                      onClick={() => handleResume(listing)}
+                                    >
+                                      <Play className="h-4 w-4" strokeWidth={1.75} />
+                                      {operating ? "Réactivation…" : "Réactiver"}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {listing.status === "suspended" && !canReactivate(listing) && (
+                                    <>
+                                      <DropdownMenuItem disabled className="gap-2">
+                                        <Shield className="h-4 w-4" strokeWidth={1.75} />
+                                        Suspension administrative
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem asChild className="gap-2">
+                                        <Link to="/help-support">
+                                          <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+                                          Contacter le support
+                                        </Link>
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    className="gap-2 text-destructive focus:text-destructive"
+                                    onClick={() => setListingToDelete(listing)}
+                                  >
+                                    <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                                    Supprimer
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                            {/* V5 zone 4 : affiche QR + score qualité par annonce */}
+                            <QrPosterButton listing={listing} />
+                            <QualityScore
+                              variant="compact"
+                              input={{
+                                photoCount: listing.images?.length ?? 0,
+                                title: listing.title,
+                                description: listing.description ?? "",
+                                price: listing.price,
+                                phone: listing.contact_phone ?? listing.contact_whatsapp ?? "",
+                                location: listing.location,
+                                category: listing.categories?.name ?? listing.category ?? "",
+                                condition: listing.condition,
+                              }}
+                            />
+                            </div>
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                  <p className="tnum mt-4 flex items-center gap-1.5 text-meta text-muted-foreground">
+                    <Heart className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Les vues et favoris affichés sont les compteurs réels de chaque annonce.
                   </p>
-                  <Link to="/publish">
-                    <Button>
-                      {activeTab === 'all' ? 'Créer ma première annonce' : 'Créer une nouvelle annonce'}
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-2 gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {getListingsToShow().map((listing) => (
-                  <OwnerListingCard
-                    key={listing.id}
-                    listing={listing}
-                    statusBadge={getStatusBadge(listing.status, listing.suspension_type)}
-                    actionMenu={
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="bg-background hover:bg-accent h-8 w-8 border border-border shadow-sm"
-                            disabled={operationLoading === listing.id}
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        {getActionMenuItems(listing)}
-                      </DropdownMenu>
-                    }
-                    suspensionExplanation={listing.status === 'suspended' ? getSuspensionExplanation(listing) : undefined}
-                    adminHint={listing.status === 'suspended' && listing.suspension_type === 'admin'}
-                  />
-                ))}
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </main>
 
-      {/* Dialogue de confirmation de suppression personnalisé */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+      <Footer />
+
+      <AlertDialog
+        open={listingToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setListingToDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Supprimer cette annonce ?</AlertDialogTitle>
             <AlertDialogDescription>
-              Cette action est irréversible. L'annonce sera définitivement supprimée 
-              et ne pourra pas être récupérée. Toutes les photos et informations associées seront perdues.
+              « {listingToDelete?.title} » sera définitivement supprimée, avec ses photos.
+              Cette action est irréversible.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setListingToDelete(null)}>
-              Annuler
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Annuler</AlertDialogCancel>
             <AlertDialogAction
-              onClick={confirmDelete}
+              onClick={(e) => {
+                e.preventDefault();
+                confirmDelete();
+              }}
+              disabled={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Supprimer définitivement
+              {deleting ? "Suppression…" : "Supprimer définitivement"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      
     </div>
   );
 };

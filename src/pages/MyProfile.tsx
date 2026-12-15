@@ -1,39 +1,51 @@
-// pages/MyProfile.tsx - VERSION COMPLÈTE MOBILE-FIRST AVEC UPLOAD AVATAR
-
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Camera,
+  Check,
+  ChevronRight,
+  Eye,
+  Heart,
+  Leaf,
+  Lock,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Monitor,
+  Package,
+  Phone,
+  Plus,
+  Smartphone,
+} from "lucide-react";
 import { Header } from "@/components/Header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
-import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/lib/supabase";
-
-import {
-  User, Mail, Phone, MapPin, Calendar, Star, Package, Shield, Camera, Save, 
-  AlertCircle, CheckCircle, Edit, Eye, Settings, ChevronRight, MoreVertical,
-  Lock, Smartphone, Monitor, TrendingUp, MessageCircle, Heart, Upload, Trash2, X
-} from "lucide-react";
-
-// Imports des composants spécialisés 
 import { ChangePasswordModal } from "@/components/security/ChangePasswordModal";
 import { TwoFactorAuthModal } from "@/components/security/TwoFactorAuthModal";
 import { ActiveSessionsModal } from "@/components/security/ActiveSessionsModal";
 import { AvatarUploadModal } from "@/components/AvatarUploadModal";
-
-
-// Imports des hooks existants
+import {
+  ProfileSkeleton,
+  ProfileStars,
+  profileMemberSince,
+} from "@/components/account/ProfileShared";
+import { cn } from "@/lib/utils";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useListings } from "@/hooks/useListings";
 import { useReviews } from "@/hooks/useReviews";
+import {
+  getEcoPreference,
+  isEcoModeActive,
+  setEcoPreference,
+  subscribeEcoMode,
+  type EcoPreference,
+} from "@/lib/ecoMode";
 
-// Interface pour les données du formulaire de profil
 interface ProfileFormData {
   full_name: string;
   phone: string;
@@ -41,612 +53,658 @@ interface ProfileFormData {
   location: string;
 }
 
-// Composant de chargement mobile-optimisé
-const MobileLoadingSkeleton = () => (
-  <div className="space-y-4">
-    {/* Avatar skeleton */}
-    <div className="flex items-center gap-4 p-4">
-      <div className="w-16 h-16 bg-muted rounded-full animate-pulse"></div>
-      <div className="flex-1 space-y-2">
-        <div className="h-5 bg-muted rounded animate-pulse"></div>
-        <div className="h-4 bg-muted rounded w-2/3 animate-pulse"></div>
-      </div>
-    </div>
-    
-    {/* Stats skeleton */}
-    <div className="grid grid-cols-3 gap-4 p-4">
-      {[...Array(3)].map((_, i) => (
-        <div key={i} className="text-center space-y-2">
-          <div className="h-6 bg-muted rounded animate-pulse"></div>
-          <div className="h-4 bg-muted rounded animate-pulse"></div>
+/**
+ * Réglage mode éco-données (V5) : préférence locale auto/activé/désactivé.
+ * En auto, le mode suit la connexion signalée par le navigateur
+ * (économie de données ou 2G). État effectif affiché tel quel.
+ */
+const EcoModeSetting = () => {
+  const [preference, setPreference] = useState<EcoPreference>(() =>
+    getEcoPreference(),
+  );
+  const [active, setActive] = useState<boolean>(() => isEcoModeActive());
+
+  useEffect(() => {
+    const refresh = () => {
+      setPreference(getEcoPreference());
+      setActive(isEcoModeActive());
+    };
+    refresh();
+    return subscribeEcoMode(refresh);
+  }, []);
+
+  const options: Array<{ value: EcoPreference; label: string }> = [
+    { value: "auto", label: "Auto" },
+    { value: "on", label: "Activé" },
+    { value: "off", label: "Désactivé" },
+  ];
+
+  return (
+    <section className="mt-10" aria-labelledby="profile-eco-title">
+      <h2
+        id="profile-eco-title"
+        className="section-rule text-section font-semibold text-foreground"
+      >
+        Données mobiles
+      </h2>
+      <div className="mt-4 rounded-lg border border-border bg-card p-4 md:p-5">
+        <div className="flex items-start gap-3">
+          <Leaf className="mt-0.5 h-5 w-5 shrink-0 text-primary" strokeWidth={1.75} />
+          <div className="min-w-0 flex-1">
+            <p className="text-ui font-semibold text-foreground">
+              Mode éco-données{" "}
+              <span className="font-medium text-muted-foreground">
+                — {active ? "actif actuellement" : "inactif actuellement"}
+              </span>
+            </p>
+            <p className="mt-0.5 text-meta text-muted-foreground">
+              Images plus légères et chargement différé, pour les connexions
+              lentes. En Auto, le mode s'active quand le navigateur signale
+              une connexion 2G ou l'économie de données.
+            </p>
+          </div>
         </div>
-      ))}
-    </div>
-    
-    {/* Cards skeleton */}
-    {[...Array(3)].map((_, i) => (
-      <div key={i} className="h-24 bg-muted rounded-lg animate-pulse"></div>
-    ))}
-  </div>
-);
+        <div
+          className="mt-4 grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/60 p-1"
+          role="group"
+          aria-label="Mode éco-données"
+        >
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={preference === option.value}
+              onClick={() => setEcoPreference(option.value)}
+              className={cn(
+                "min-h-11 rounded-md px-2 text-ui font-semibold transition-colors",
+                preference === option.value
+                  ? "bg-primary text-primary-foreground"
+                  : "text-foreground hover:bg-card",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
 
-// Composant Modal d'upload d'avatar intégré - Mobile-First
-
-
+/**
+ * Mon profil (V4). Complétude calculée sur les champs réels du profil
+ * (photo, nom, téléphone, ville, description). Statistiques issues des
+ * annonces et avis réels uniquement : les anciens compteurs « favoris
+ * reçus » et « messages reçus » affichés à 0 en dur ont été retirés.
+ */
 const MyProfile = () => {
   const { user, profile, updateProfile } = useAuthContext();
   const { listings, loading: listingsLoading, fetchUserListings } = useListings();
   const { reviews } = useReviews();
 
-  // États pour l'édition du profil - approche mobile-first
-  const [isLoading, setIsLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
-  
-  // États pour les modales d'édition - approche progressive disclosure
-  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
-  const [showStatsModal, setShowStatsModal] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Partial<ProfileFormData>>({});
+
   const [showAvatarModal, setShowAvatarModal] = useState(false);
-  
-  // États pour les modales de sécurité - architecture modulaire maintenue
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [show2FAModal, setShow2FAModal] = useState(false);
   const [showSessionsModal, setShowSessionsModal] = useState(false);
 
   const [formData, setFormData] = useState<ProfileFormData>({
-    full_name: profile?.full_name || "",
-    phone: profile?.phone || "",
-    bio: profile?.bio || "",
-    location: profile?.location || ""
+    full_name: "",
+    phone: "",
+    bio: "",
+    location: "",
   });
 
-  // Chargement des annonces utilisateur
   useEffect(() => {
-    if (user?.id) {
-      fetchUserListings(user.id);
-    }
+    if (user?.id) fetchUserListings(user.id);
   }, [user?.id, fetchUserListings]);
 
-  // Synchronisation des données de profil
   useEffect(() => {
     if (profile) {
       setFormData({
         full_name: profile.full_name || "",
         phone: profile.phone || "",
         bio: profile.bio || "",
-        location: profile.location || ""
+        location: profile.location || "",
       });
     }
   }, [profile]);
 
-  // Calculs et statistiques
-  const userListings = listings;
-  const userReviews = reviews.filter((review: any) => review.seller_id === user?.id);
-  const averageRating = userReviews.length > 0
-    ? userReviews.reduce((sum, review) => sum + review.rating, 0) / userReviews.length
-    : 0;
-
-  // Statistiques des annonces par statut
-  const activeListings = userListings.filter(listing => listing.status === 'active').length;
-  const totalViews = userListings.reduce((sum, listing) => sum + (listing.views_count || 0), 0);
-  const favoriteCount = 0; // À calculer via une requête dédiée
-
-  // Gestionnaires pour l'édition du profil
-  const handleInputChange = (field: keyof ProfileFormData, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-  };
-
-  const handleSaveProfile = async () => {
-    setIsLoading(true);
-    setError("");
-    setSuccess(false);
-
-    try {
-      await updateProfile(formData);
-      setSuccess(true);
-      setShowEditProfileModal(false);
-      setTimeout(() => setSuccess(false), 3000);
-    } catch (err) {
-      setError("Erreur lors de la mise à jour du profil");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Callbacks pour les modales de sécurité
-  const handleSecurityActionSuccess = () => {
-    setSuccess(true);
-    setTimeout(() => setSuccess(false), 3000);
-  };
-
-  const handleSecurityActionError = (errorMessage: string) => {
-    setError(errorMessage);
-    setTimeout(() => setError(""), 5000);
-  };
-
-  // Fonction utilitaire pour le rendu des étoiles
-  const renderStars = (rating: number) => {
-    return Array.from({ length: 5 }, (_, i) => (
-      <Star
-        key={i}
-        className={`h-3 w-3 ${
-          i < rating ? "fill-yellow-400 text-yellow-400" : "text-gray-300"
-        }`}
-      />
-    ));
-  };
-
-  // Gestion du chargement
   if (!user || !profile) {
     return (
-      <div className="min-h-screen bg-background">
+      <div className="flex min-h-screen flex-col bg-background">
         <Header />
-        <main className="container mx-auto px-4 py-4 md:py-8">
-          <MobileLoadingSkeleton />
+        <main className="container mx-auto flex-1 px-4 py-6">
+          <div className="mx-auto max-w-4xl">
+            <ProfileSkeleton />
+          </div>
         </main>
-        
+        <Footer />
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-background">
-      <Header />
-      
-      <main className="container mx-auto px-4 py-4 md:py-8 max-w-4xl">
+  const userReviews = reviews.filter(
+    (review: { seller_id: string }) => review.seller_id === user.id
+  );
+  const averageRating =
+    userReviews.length > 0
+      ? userReviews.reduce(
+          (sum: number, review: { rating: number }) => sum + review.rating,
+          0
+        ) / userReviews.length
+      : 0;
+  const activeListings = listings.filter((l) => l.status === "active").length;
+  const totalViews = listings.reduce((sum, l) => sum + (l.views_count || 0), 0);
+  const memberSince = profileMemberSince(profile.created_at);
 
-        {/* MOBILE: En-tête de profil compact */}
-        <div className="mb-6">
-          <h1 className="text-xl md:text-3xl font-heading font-bold mb-4">Mon Profil</h1>
-          
-          {/* Alertes globales - Mobile optimisées */}
+  // Complétude : uniquement les champs réels, dans l'ordre d'utilité acheteur.
+  const completeness = [
+    { label: "Photo de profil", done: Boolean(profile.avatar_url), hint: "Ajoutez une photo pour être reconnu" },
+    { label: "Nom complet", done: Boolean(profile.full_name?.trim()), hint: "Indiquez le nom affiché aux acheteurs" },
+    { label: "Numéro de téléphone", done: Boolean(profile.phone?.trim()), hint: "Permet aux acheteurs de vous appeler" },
+    { label: "Ville", done: Boolean(profile.location?.trim()), hint: "Aide les acheteurs proches de vous" },
+    { label: "Description", done: Boolean(profile.bio?.trim()), hint: "Présentez votre activité en quelques lignes" },
+  ];
+  const doneCount = completeness.filter((item) => item.done).length;
+  const completenessPercent = Math.round((doneCount / completeness.length) * 100);
+  const missing = completeness.filter((item) => !item.done);
+
+  const isDirty =
+    formData.full_name !== (profile.full_name || "") ||
+    formData.phone !== (profile.phone || "") ||
+    formData.bio !== (profile.bio || "") ||
+    formData.location !== (profile.location || "");
+
+  const handleInputChange = (field: keyof ProfileFormData, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errors: Partial<ProfileFormData> = {};
+    if (!formData.full_name.trim()) {
+      errors.full_name = "Le nom complet est requis.";
+    } else if (formData.full_name.trim().length < 2) {
+      errors.full_name = "Le nom doit contenir au moins 2 caractères.";
+    }
+    if (formData.phone.trim()) {
+      const clean = formData.phone.replace(/[\s\-.]/g, "");
+      if (!/^(\+226\d{8}|0\d{8})$/.test(clean)) {
+        errors.phone = "Format invalide. Exemple : +226 70 12 34 56";
+      }
+    }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setIsSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await updateProfile({
+        full_name: formData.full_name.trim(),
+        phone: formData.phone.trim(),
+        bio: formData.bio.trim(),
+        location: formData.location.trim(),
+      });
+      setSuccess("Profil enregistré.");
+    } catch {
+      setError("L'enregistrement a échoué. Vérifiez votre connexion et réessayez.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSecuritySuccess = () => {
+    setError("");
+    setSuccess("Opération réalisée avec succès.");
+  };
+  const handleSecurityError = (message: string) => {
+    setSuccess("");
+    setError(message);
+  };
+
+  const shortcuts = [
+    { to: "/my-listings", icon: Package, label: "Mes annonces", detail: `${listings.length} publiée${listings.length !== 1 ? "s" : ""}, ${activeListings} active${activeListings !== 1 ? "s" : ""}` },
+    { to: "/messages", icon: MessageCircle, label: "Messages", detail: "Conversations avec les acheteurs et vendeurs" },
+    { to: "/favorites", icon: Heart, label: "Favoris", detail: "Annonces que vous avez enregistrées" },
+    { to: `/seller-profile/${user.id}`, icon: Eye, label: "Voir mon profil public", detail: "Ce que les acheteurs voient" },
+  ];
+
+  const securityRows = [
+    {
+      icon: Lock,
+      label: "Changer le mot de passe",
+      detail: "Mot de passe actuel requis",
+      onClick: () => setShowPasswordModal(true),
+    },
+    {
+      icon: Smartphone,
+      label: "Authentification à deux facteurs",
+      detail: "Code supplémentaire à la connexion",
+      onClick: () => setShow2FAModal(true),
+    },
+    {
+      icon: Monitor,
+      label: "Sessions actives",
+      detail: "Appareils connectés à votre compte",
+      onClick: () => setShowSessionsModal(true),
+    },
+  ];
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      <Header />
+      <main className="container mx-auto flex-1 px-4 py-6 md:py-8">
+        <div className="mx-auto max-w-4xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-page font-bold text-foreground md:text-page-lg">
+              Mon profil
+            </h1>
+            <Button asChild variant="amber" className="min-h-11">
+              <Link to="/publish">
+                <Plus className="h-4 w-4" strokeWidth={2} />
+                Publier une annonce
+              </Link>
+            </Button>
+          </div>
+
           {success && (
-            <Alert className="mb-4 border-green-500/20 bg-green-500/10">
-              <CheckCircle className="h-4 w-4 text-green-500" />
-              <AlertDescription className="text-green-500">
-                Opération réalisée avec succès !
+            <Alert className="mt-4 border-primary/30 bg-primary/5">
+              <Check className="h-4 w-4 text-primary" strokeWidth={2} />
+              <AlertDescription className="text-body text-foreground">
+                {success}
               </AlertDescription>
             </Alert>
           )}
-
           {error && (
-            <Alert variant="destructive" className="mb-4">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
+            <Alert variant="destructive" className="mt-4">
+              <AlertDescription className="text-body">{error}</AlertDescription>
             </Alert>
           )}
-        </div>
 
-        {/* MOBILE: Carte de profil principale - Avatar cliquable */}
-        <Card className="mb-6">
-          <CardContent className="p-4 md:p-6">
-            <div className="flex items-center gap-4">
-              {/* Avatar avec bouton de modification - Interactive */}
-              <div className="relative flex-shrink-0">
-                <Avatar 
-                  className="h-16 w-16 md:h-20 md:w-20 cursor-pointer ring-2 ring-offset-2 ring-transparent hover:ring-primary/50 transition-all duration-200" 
+          {/* Identité + réponses réelles */}
+          <section className="mt-6 rounded-lg border border-border bg-card p-4 md:p-5">
+            <div className="flex flex-wrap items-start gap-4">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
                   onClick={() => setShowAvatarModal(true)}
+                  aria-label="Changer ma photo de profil"
+                  className="block rounded-full"
                 >
-                  <AvatarImage src={profile.avatar_url} className="object-cover" />
-                  <AvatarFallback className="text-lg md:text-xl">
-                    {profile.full_name?.charAt(0)?.toUpperCase() || 
-                     user.email?.charAt(0)?.toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full p-0 shadow-lg border-2 border-background hover:scale-110 transition-transform"
-                  onClick={() => setShowAvatarModal(true)}
+                  <Avatar className="h-16 w-16 border border-border md:h-20 md:w-20">
+                    <AvatarImage src={profile.avatar_url || undefined} alt="" />
+                    <AvatarFallback className="bg-primary text-section font-bold text-primary-foreground">
+                      {(profile.full_name || user.email || "?").charAt(0).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                </button>
+                <span
+                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm"
+                  aria-hidden="true"
                 >
-                  <Camera className="h-4 w-4" />
-                </Button>
+                  <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </span>
               </div>
 
-              {/* Informations principales */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-lg md:text-xl font-bold truncate">
-                    {profile.full_name || "Nom non renseigné"}
-                  </h2>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowEditProfileModal(true)}
-                  >
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                </div>
-                
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex">{renderStars(Math.round(averageRating))}</div>
-                  <span className="text-sm text-muted-foreground">
-                    ({userReviews.length} avis)
-                  </span>
-                </div>
-                
-                <div className="flex items-center gap-2 text-xs md:text-sm text-muted-foreground">
-                  <Badge variant="secondary" className="text-xs">
-                    <Shield className="h-3 w-3 mr-1" />
-                    Membre depuis {new Date(profile.created_at).getFullYear()}
-                  </Badge>
-                </div>
-              </div>
-            </div>
-
-            {/* Informations de contact - Layout mobile optimisé */}
-            <div className="mt-4 pt-4 border-t space-y-2">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Mail className="h-4 w-4 flex-shrink-0" />
-                <span className="truncate">{user.email}</span>
-              </div>
-              {profile.phone && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Phone className="h-4 w-4 flex-shrink-0" />
-                  <span>{profile.phone}</span>
-                </div>
-              )}
-              {profile.location && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <MapPin className="h-4 w-4 flex-shrink-0" />
-                  <span className="truncate">{profile.location}</span>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* MOBILE: Statistiques en grille compacte */}
-        <Card className="mb-6">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-semibold text-base">Statistiques</h3>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowStatsModal(true)}
-                className="md:hidden"
-              >
-                <Eye className="h-4 w-4" />
-              </Button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 text-center">
-              <div className="space-y-1">
-                <div className="flex items-center justify-center">
-                  <Package className="h-4 w-4 text-primary mr-1" />
-                </div>
-                {listingsLoading ? (
-                  <div className="h-6 w-full bg-muted rounded animate-pulse"></div>
+              <div className="min-w-0 flex-1">
+                <h2 className="break-words text-section font-semibold text-foreground">
+                  {profile.full_name || "Nom non renseigné"}
+                </h2>
+                {userReviews.length > 0 ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
+                    <ProfileStars rating={averageRating} />
+                    <span className="tnum font-semibold text-foreground">
+                      {averageRating.toFixed(1).replace(".", ",")}
+                    </span>
+                    <span>
+                      ({userReviews.length} avis)
+                    </span>
+                  </p>
                 ) : (
-                  <div className="text-lg md:text-xl font-bold">{userListings.length}</div>
+                  <p className="mt-1 text-ui text-muted-foreground">
+                    Aucun avis reçu pour le moment
+                  </p>
                 )}
-                <div className="text-xs text-muted-foreground">Annonces</div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-center">
-                  <Star className="h-4 w-4 text-yellow-500 mr-1" />
-                </div>
-                <div className="text-lg md:text-xl font-bold">{averageRating.toFixed(1)}</div>
-                <div className="text-xs text-muted-foreground">Note moy.</div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-center">
-                  <Eye className="h-4 w-4 text-blue-500 mr-1" />
-                </div>
-                <div className="text-lg md:text-xl font-bold">{totalViews}</div>
-                <div className="text-xs text-muted-foreground">Vues</div>
-              </div>
-            </div>
-
-            {/* Statistiques détaillées pour desktop */}
-            <div className="hidden md:block mt-4 pt-4 border-t">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="h-4 w-4 text-green-500" />
-                    <span className="text-sm">Annonces actives</span>
-                  </div>
-                  <Badge>{activeListings}</Badge>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Heart className="h-4 w-4 text-red-500" />
-                    <span className="text-sm">Favoris reçus</span>
-                  </div>
-                  <Badge>{favoriteCount}</Badge>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <MessageCircle className="h-4 w-4 text-blue-500" />
-                    <span className="text-sm">Messages reçus</span>
-                  </div>
-                  <Badge>0</Badge>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-purple-500" />
-                    <span className="text-sm">Inscription</span>
-                  </div>
-                  <Badge variant="secondary">
-                    {new Date(profile.created_at).toLocaleDateString('fr-FR')}
-                  </Badge>
+                <div className="mt-2 space-y-1 text-ui text-muted-foreground">
+                  <p className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    <span className="break-all">{user.email}</span>
+                  </p>
+                  {profile.phone && (
+                    <p className="flex items-center gap-2">
+                      <Phone className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                      <span className="tnum">{profile.phone}</span>
+                    </p>
+                  )}
+                  {profile.location && (
+                    <p className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                      {profile.location}
+                    </p>
+                  )}
+                  {memberSince && <p className="text-meta">{memberSince}</p>}
                 </div>
               </div>
             </div>
-          </CardContent>
-        </Card>
 
-        {/* MOBILE: Biographie - Section dédiée */}
-        {profile.bio && (
-          <Card className="mb-6">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold text-base">À propos</h3>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowEditProfileModal(true)}
-                >
-                  <Edit className="h-4 w-4" />
-                </Button>
+            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Annonces actives</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {listingsLoading ? "…" : activeListings}
+                </dd>
               </div>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {profile.bio}
-              </p>
-            </CardContent>
-          </Card>
-        )}
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Annonces publiées</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {listingsLoading ? "…" : listings.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Vues de mes annonces</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {listingsLoading ? "…" : totalViews.toLocaleString("fr-FR")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-meta font-medium text-muted-foreground">Note moyenne</dt>
+                <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+                  {userReviews.length > 0
+                    ? `${averageRating.toFixed(1).replace(".", ",")} / 5`
+                    : "—"}
+                </dd>
+              </div>
+            </dl>
+          </section>
 
-        {/* MOBILE: Actions rapides - Liste verticale */}
-        <div className="space-y-3 mb-6">
-          
-          {/* Édition du profil */}
-          <Card>
-            <CardContent className="p-0">
-              <Button
-                variant="ghost"
-                className="w-full justify-between p-4 h-auto"
-                onClick={() => setShowEditProfileModal(true)}
+          {/* Complétude réelle */}
+          <section className="mt-8" aria-labelledby="profile-completeness-title">
+            <div className="section-rule flex flex-wrap items-baseline justify-between gap-2">
+              <h2
+                id="profile-completeness-title"
+                className="text-section font-semibold text-foreground"
               >
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-primary/10 rounded-lg">
-                    <Edit className="h-4 w-4 text-primary" />
-                  </div>
-                  <div className="text-left">
-                    <div className="font-medium">Modifier le profil</div>
-                    <div className="text-sm text-muted-foreground">
-                      Nom, téléphone, localisation, bio
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </CardContent>
-          </Card>
+                Profil complété
+              </h2>
+              <span className="tnum text-meta font-medium text-muted-foreground">
+                {doneCount} sur {completeness.length} · {completenessPercent} %
+              </span>
+            </div>
+            <div
+              className="mt-4 h-2 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-valuenow={completenessPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Complétude du profil"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-300"
+                style={{ width: `${completenessPercent}%` }}
+              />
+            </div>
+            {missing.length === 0 ? (
+              <p className="mt-3 flex items-center gap-2 text-body text-foreground">
+                <Check className="h-4 w-4 text-primary" strokeWidth={2} />
+                Votre profil est complet : photo, nom, téléphone, ville et
+                description sont renseignés.
+              </p>
+            ) : (
+              <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-card">
+                {missing.map((item) => (
+                  <li
+                    key={item.label}
+                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3"
+                  >
+                    <span className="text-ui font-medium text-foreground">
+                      Il manque : {item.label.toLowerCase()}
+                    </span>
+                    <span className="text-meta text-muted-foreground">{item.hint}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-          {/* Sécurité du compte */}
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="p-2 bg-red-500/10 rounded-lg">
-                  <Shield className="h-4 w-4 text-red-600" />
+          {/* Raccourcis tâches */}
+          <section className="mt-10" aria-labelledby="profile-shortcuts-title">
+            <h2
+              id="profile-shortcuts-title"
+              className="section-rule text-section font-semibold text-foreground"
+            >
+              Mes activités
+            </h2>
+            <ul className="mt-4 divide-y divide-border rounded-lg border border-border bg-card">
+              {shortcuts.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    className="flex min-h-11 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60"
+                  >
+                    <item.icon
+                      className="h-5 w-5 shrink-0 text-primary"
+                      strokeWidth={1.75}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-ui font-semibold text-foreground">
+                        {item.label}
+                      </span>
+                      <span className="block truncate text-meta text-muted-foreground">
+                        {item.detail}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Formulaire d'édition, visible sans modale */}
+          <section className="mt-10" aria-labelledby="profile-edit-title">
+            <h2
+              id="profile-edit-title"
+              className="section-rule text-section font-semibold text-foreground"
+            >
+              Informations du profil
+            </h2>
+            <form
+              onSubmit={handleSaveProfile}
+              className="mt-4 rounded-lg border border-border bg-card p-4 md:p-5"
+              noValidate
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="profile-name" className="text-ui font-medium">
+                    Nom complet
+                  </Label>
+                  <Input
+                    id="profile-name"
+                    value={formData.full_name}
+                    onChange={(e) => handleInputChange("full_name", e.target.value)}
+                    placeholder="Votre nom complet"
+                    autoComplete="name"
+                    aria-invalid={Boolean(fieldErrors.full_name)}
+                    className={cn(
+                      "h-11 bg-card",
+                      fieldErrors.full_name &&
+                        "border-destructive focus-visible:ring-destructive"
+                    )}
+                  />
+                  {fieldErrors.full_name && (
+                    <p role="alert" className="text-meta font-medium text-destructive">
+                      {fieldErrors.full_name}
+                    </p>
+                  )}
                 </div>
-                <div>
-                  <div className="font-medium">Sécurité du compte</div>
-                  <div className="text-sm text-muted-foreground">
-                    Mot de passe, 2FA, sessions
-                  </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="profile-phone" className="text-ui font-medium">
+                    Téléphone
+                  </Label>
+                  <Input
+                    id="profile-phone"
+                    type="tel"
+                    inputMode="tel"
+                    value={formData.phone}
+                    onChange={(e) => handleInputChange("phone", e.target.value)}
+                    placeholder="+226 70 12 34 56"
+                    autoComplete="tel"
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    className={cn(
+                      "h-11 bg-card",
+                      fieldErrors.phone &&
+                        "border-destructive focus-visible:ring-destructive"
+                    )}
+                  />
+                  {fieldErrors.phone ? (
+                    <p role="alert" className="text-meta font-medium text-destructive">
+                      {fieldErrors.phone}
+                    </p>
+                  ) : (
+                    <p className="text-meta text-muted-foreground">
+                      Visible par les acheteurs sur votre profil vendeur.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="profile-location" className="text-ui font-medium">
+                    Ville
+                  </Label>
+                  <Input
+                    id="profile-location"
+                    value={formData.location}
+                    onChange={(e) => handleInputChange("location", e.target.value)}
+                    placeholder="Ex. Koudougou, Ouagadougou, Bobo-Dioulasso"
+                    autoComplete="address-level2"
+                    className="h-11 bg-card"
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="profile-bio" className="text-ui font-medium">
+                    Description
+                  </Label>
+                  <Textarea
+                    id="profile-bio"
+                    value={formData.bio}
+                    onChange={(e) => handleInputChange("bio", e.target.value)}
+                    placeholder="Présentez votre activité : ce que vous vendez, vos quartiers de rencontre, vos horaires…"
+                    rows={4}
+                    className="resize-y bg-card text-base md:text-body"
+                  />
+                  <p className="tnum text-meta text-muted-foreground">
+                    {formData.bio.length} caractère{formData.bio.length !== 1 ? "s" : ""}
+                  </p>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Button
-                  variant="ghost"
-                  className="w-full justify-between h-auto p-3"
-                  onClick={() => setShowPasswordModal(true)}
-                >
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-4 w-4" />
-                    <span className="text-sm">Changer le mot de passe</span>
-                  </div>
-                  <ChevronRight className="h-4 w-4" />
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <Button type="submit" disabled={isSaving || !isDirty} className="min-h-11">
+                  {isSaving ? "Enregistrement…" : "Enregistrer"}
                 </Button>
-
-                <Button
-                  variant="ghost"
-                  className="w-full justify-between h-auto p-3"
-                  onClick={() => setShow2FAModal(true)}
-                >
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="h-4 w-4" />
-                    <span className="text-sm">Authentification à deux facteurs</span>
-                  </div>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  className="w-full justify-between h-auto p-3"
-                  onClick={() => setShowSessionsModal(true)}
-                >
-                  <div className="flex items-center gap-2">
-                    <Monitor className="h-4 w-4" />
-                    <span className="text-sm">Sessions actives</span>
-                  </div>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
+                {isDirty && !isSaving && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={() =>
+                      setFormData({
+                        full_name: profile.full_name || "",
+                        phone: profile.phone || "",
+                        bio: profile.bio || "",
+                        location: profile.location || "",
+                      })
+                    }
+                  >
+                    Annuler les modifications
+                  </Button>
+                )}
+                {!isDirty && (
+                  <span className="text-meta text-muted-foreground">
+                    Aucune modification en attente.
+                  </span>
+                )}
               </div>
-            </CardContent>
-          </Card>
+            </form>
+          </section>
+
+          <EcoModeSetting />
+
+          {/* Sécurité : sections existantes conservées */}
+          <section className="mt-10" aria-labelledby="profile-security-title">
+            <h2
+              id="profile-security-title"
+              className="section-rule text-section font-semibold text-foreground"
+            >
+              Sécurité du compte
+            </h2>
+            <ul className="mt-4 divide-y divide-border rounded-lg border border-border bg-card">
+              {securityRows.map((row) => (
+                <li key={row.label}>
+                  <button
+                    type="button"
+                    onClick={row.onClick}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60"
+                  >
+                    <row.icon
+                      className="h-5 w-5 shrink-0 text-primary"
+                      strokeWidth={1.75}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-ui font-semibold text-foreground">
+                        {row.label}
+                      </span>
+                      <span className="block text-meta text-muted-foreground">
+                        {row.detail}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-
       </main>
+      <Footer />
 
-      {/* MODAL: Upload d'avatar - Mobile optimisé */}
       <AvatarUploadModal
         isOpen={showAvatarModal}
         onClose={() => setShowAvatarModal(false)}
       />
-
-      {/* MODAL: Édition du profil - Mobile optimisé */}
-      <Dialog open={showEditProfileModal} onOpenChange={setShowEditProfileModal}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Modifier mon profil</DialogTitle>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            <div className="grid gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-full-name">Nom complet</Label>
-                <Input
-                  id="edit-full-name"
-                  value={formData.full_name}
-                  onChange={(e) => handleInputChange('full_name', e.target.value)}
-                  placeholder="Votre nom complet"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-phone">Téléphone</Label>
-                <Input
-                  id="edit-phone"
-                  value={formData.phone}
-                  onChange={(e) => handleInputChange('phone', e.target.value)}
-                  placeholder="+226 XX XX XX XX"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-location">Localisation</Label>
-                <Input
-                  id="edit-location"
-                  value={formData.location}
-                  onChange={(e) => handleInputChange('location', e.target.value)}
-                  placeholder="Votre ville ou région"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-bio">Biographie</Label>
-                <Textarea
-                  id="edit-bio"
-                  value={formData.bio}
-                  onChange={(e) => handleInputChange('bio', e.target.value)}
-                  placeholder="Parlez-nous de vous..."
-                  rows={4}
-                  className="resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowEditProfileModal(false);
-                  setFormData({
-                    full_name: profile.full_name || "",
-                    phone: profile.phone || "",
-                    bio: profile.bio || "",
-                    location: profile.location || ""
-                  });
-                }}
-                disabled={isLoading}
-              >
-                Annuler
-              </Button>
-              
-              <Button onClick={handleSaveProfile} disabled={isLoading}>
-                {isLoading ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                    Sauvegarde...
-                  </>
-                ) : (
-                  <>
-                    <Save className="h-4 w-4 mr-2" />
-                    Sauvegarder
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL: Statistiques détaillées - Mobile uniquement */}
-      <Dialog open={showStatsModal} onOpenChange={setShowStatsModal}>
-        <DialogContent className="sm:max-w-md md:hidden">
-          <DialogHeader>
-            <DialogTitle>Mes statistiques</DialogTitle>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="text-center p-3 bg-muted/50 rounded-lg">
-                <Package className="h-6 w-6 text-primary mx-auto mb-2" />
-                <div className="text-xl font-bold">{userListings.length}</div>
-                <div className="text-sm text-muted-foreground">Annonces publiées</div>
-              </div>
-
-              <div className="text-center p-3 bg-muted/50 rounded-lg">
-                <TrendingUp className="h-6 w-6 text-green-500 mx-auto mb-2" />
-                <div className="text-xl font-bold">{activeListings}</div>
-                <div className="text-sm text-muted-foreground">Annonces actives</div>
-              </div>
-
-              <div className="text-center p-3 bg-muted/50 rounded-lg">
-                <Star className="h-6 w-6 text-yellow-500 mx-auto mb-2" />
-                <div className="text-xl font-bold">{averageRating.toFixed(1)}</div>
-                <div className="text-sm text-muted-foreground">Note moyenne</div>
-              </div>
-
-              <div className="text-center p-3 bg-muted/50 rounded-lg">
-                <Eye className="h-6 w-6 text-blue-500 mx-auto mb-2" />
-                <div className="text-xl font-bold">{totalViews}</div>
-                <div className="text-sm text-muted-foreground">Vues totales</div>
-              </div>
-            </div>
-
-            <div className="text-center text-sm text-muted-foreground">
-              Membre depuis le {new Date(profile.created_at).toLocaleDateString('fr-FR')}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Modales de sécurité - Architecture modulaire maintenue */}
       <ChangePasswordModal
         isOpen={showPasswordModal}
         onClose={() => setShowPasswordModal(false)}
-        onSuccess={handleSecurityActionSuccess}
-        onError={handleSecurityActionError}
+        onSuccess={handleSecuritySuccess}
+        onError={handleSecurityError}
       />
-
       <TwoFactorAuthModal
         isOpen={show2FAModal}
         onClose={() => setShow2FAModal(false)}
-        onSuccess={handleSecurityActionSuccess}
-        onError={handleSecurityActionError}
+        onSuccess={handleSecuritySuccess}
+        onError={handleSecurityError}
       />
-
       <ActiveSessionsModal
         isOpen={showSessionsModal}
         onClose={() => setShowSessionsModal(false)}
-        onSuccess={handleSecurityActionSuccess}
-        onError={handleSecurityActionError}
+        onSuccess={handleSecuritySuccess}
+        onError={handleSecurityError}
       />
-
-      <div className="hidden md:block">
-       
-      </div>
     </div>
   );
 };

@@ -1,11 +1,17 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, MapPin, Clock, Star, ImageIcon, Eye } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Check, GitCompareArrows, Heart, MapPin, Star, ImageIcon, Eye } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { SmartImage } from "@/components/ui/SmartImage";
 import { Listing } from "@/types/database";
-import { cn, formatPrice, formatRelativeTime } from "@/lib/utils";
+import { cn, formatPrice } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
+import {
+  isInCompare,
+  toggleCompare,
+  COMPARE_CHANGED_EVENT,
+  COMPARE_MAX,
+} from "@/lib/compare";
 
 interface ListingCardProps {
   listing: Listing;
@@ -15,6 +21,7 @@ interface ListingCardProps {
   showFavorite?: boolean;
   showViews?: boolean;
   showFeatured?: boolean;
+  showCompare?: boolean;
   isFavorite?: boolean;
   onToggleFavorite?: (listingId: string) => void;
   href?: string;
@@ -28,26 +35,41 @@ function isNewListing(created_at: string): boolean {
   return diffMs < 24 * 60 * 60 * 1000;
 }
 
+/** Date courte pour les cartes : « 3 h », « 2 j »… */
+function formatCompactTime(date: string): string {
+  const diffMs = Date.now() - new Date(date).getTime();
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return "à l'instant";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} j`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 4) return `${weeks} sem.`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} mois`;
+  return `${Math.floor(days / 365)} an${days >= 730 ? "s" : ""}`;
+}
+
 function formatViewsCount(count: number): string {
   if (count >= 1000) return `${(count / 1000).toFixed(1).replace(".0", "")}k`;
   return String(count);
 }
 
-const CONDITION_STYLES: Record<string, { label: string; className: string }> = {
-  new: {
-    label: "Neuf",
-    className: "bg-background/90 text-foreground border-border",
-  },
-  used: {
-    label: "Occasion",
-    className: "bg-background/90 text-foreground border-border",
-  },
-  refurbished: {
-    label: "Reconditionné",
-    className: "bg-background/90 text-foreground border-border",
-  },
+const CONDITION_LABELS: Record<string, string> = {
+  new: "Neuf",
+  used: "Occasion",
+  refurbished: "Reconditionné",
 };
 
+/**
+ * Carte annonce — l'unité atomique de la marketplace.
+ * Hiérarchie par poids de décision : photo, prix (17px/700, chiffres
+ * tabulaires), titre (15px/500, 2 lignes à hauteur réservée pour aligner
+ * les cartes d'une rangée), puis méta 13px (ville · date, état, vendeur).
+ * Un seul badge maximum sur la photo : À la une, sinon Nouveau.
+ */
 export const ListingCard = ({
   listing,
   variant = "grid",
@@ -56,6 +78,7 @@ export const ListingCard = ({
   showFavorite = true,
   showViews = false,
   showFeatured = true,
+  showCompare = true,
   isFavorite = false,
   onToggleFavorite,
   href,
@@ -65,7 +88,9 @@ export const ListingCard = ({
   const hasImage = Boolean(listing.images?.[0]);
   const categoryLabel = listing.category || listing.categories?.name;
   const isNew = isNewListing(listing.created_at);
-  const conditionInfo = listing.condition ? CONDITION_STYLES[listing.condition] : null;
+  const conditionLabel = listing.condition
+    ? CONDITION_LABELS[listing.condition]
+    : null;
   const sellerName = listing.profiles?.full_name?.trim();
   const sellerInitial =
     sellerName?.charAt(0).toUpperCase() ||
@@ -73,19 +98,66 @@ export const ListingCard = ({
     "V";
   const viewCount = listing.views_count || 0;
 
+  /* Comparateur local : état synchronisé entre cartes, barre et détail. */
+  const { toast } = useToast();
+  const [inCompare, setInCompare] = useState(() => isInCompare(listing.id));
+  useEffect(() => {
+    const sync = () => setInCompare(isInCompare(listing.id));
+    sync();
+    window.addEventListener(COMPARE_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(COMPARE_CHANGED_EVENT, sync);
+  }, [listing.id]);
+
+  const handleToggleCompare = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const result = toggleCompare({
+      id: listing.id,
+      title: listing.title,
+      price: listing.price,
+      images: listing.images,
+      location: listing.location,
+    });
+    if (result.full) {
+      toast({
+        title: "Comparaison pleine",
+        description: `Vous comparez déjà ${COMPARE_MAX} annonces. Retirez-en une pour ajouter celle-ci.`,
+      });
+    }
+  };
+
+  /* Prix : montant en gras, devise en plus petit et en gris */
+  const priceText = formatPrice(listing.price, listing.currency || "XOF");
+  const priceSuffix = priceText.endsWith(" F CFA") ? "F CFA" : null;
+  const priceAmount = priceSuffix
+    ? priceText.slice(0, -" F CFA".length)
+    : priceText;
+
+  const badge =
+    showFeatured && listing.featured
+      ? { label: "À la une", featured: true }
+      : isNew
+        ? { label: "Nouveau", featured: false }
+        : null;
+
+  const metaExtras = [
+    conditionLabel,
+    showCategory && categoryLabel ? categoryLabel : null,
+  ].filter(Boolean) as string[];
+
   return (
     <Link
       to={listingHref}
       className={cn(
-        "group block overflow-hidden rounded-md border border-border bg-card transition-colors hover:border-foreground/20",
-        variant === "list" ? "flex flex-col md:flex-row" : "",
+        "card-lift group flex h-full overflow-hidden rounded-lg border border-border bg-card",
+        variant === "list" ? "flex-row" : "flex-col",
         className
       )}
     >
       <div
         className={cn(
-          "relative overflow-hidden bg-muted",
-          variant === "list" ? "w-full md:w-[280px] md:flex-shrink-0" : ""
+          "relative shrink-0 overflow-hidden bg-muted",
+          variant === "list" ? "w-28 self-stretch sm:w-52 md:w-[280px]" : ""
         )}
       >
         {hasImage ? (
@@ -94,9 +166,9 @@ export const ListingCard = ({
             alt={listing.title}
             context={variant === "list" ? "thumbnail" : "card"}
             className={cn(
-              "w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]",
+              "w-full object-cover",
               variant === "list"
-                ? "aspect-[16/9] md:h-full md:min-h-[180px] md:aspect-auto"
+                ? "h-full min-h-[112px] sm:min-h-[160px] md:min-h-[180px]"
                 : "aspect-[4/3]"
             )}
             objectFit="cover"
@@ -109,50 +181,44 @@ export const ListingCard = ({
             className={cn(
               "flex w-full flex-col items-center justify-center bg-muted text-muted-foreground",
               variant === "list"
-                ? "aspect-[16/9] md:min-h-[180px]"
+                ? "h-full min-h-[112px] sm:min-h-[160px] md:min-h-[180px]"
                 : "aspect-[4/3]"
             )}
           >
-            <ImageIcon className="h-8 w-8 opacity-25" />
+            <ImageIcon className="h-7 w-7" strokeWidth={1.5} />
             {categoryLabel && (
-              <span className="mt-2 text-xs font-medium opacity-50">{categoryLabel}</span>
+              <span className="mt-2 text-meta font-medium">{categoryLabel}</span>
             )}
           </div>
         )}
 
-        <div className="absolute left-2 top-2 flex flex-wrap gap-1">
-          {showFeatured && listing.featured && (
-            <Badge className="gap-0.5 border-0 bg-foreground/80 px-1.5 py-0 text-[10px] font-medium text-background">
-              <Star className="h-2.5 w-2.5 fill-current" />
-              Vedette
-            </Badge>
-          )}
-          {isNew && !listing.featured && (
-            <Badge className="border-0 bg-primary px-1.5 py-0 text-[10px] font-medium text-primary-foreground">
-              Nouveau
-            </Badge>
-          )}
-        </div>
-
-        {conditionInfo && (
-          <div className="absolute bottom-2 left-2">
-            <Badge
-              variant="outline"
-              className={cn(
-                "border px-1.5 py-0 text-[10px] font-medium backdrop-blur-sm",
-                conditionInfo.className
-              )}
-            >
-              {conditionInfo.label}
-            </Badge>
-          </div>
+        {badge && (
+          <span
+            className={cn(
+              "absolute inline-flex items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold leading-4",
+              // En liste, la photo est étroite : badge en bas pour ne pas
+              // chevaucher le bouton favori en haut à droite.
+              variant === "list" ? "bottom-2 left-2" : "left-2 top-2",
+              badge.featured
+                ? "border-transparent bg-amber text-amber-foreground"
+                : "border-transparent bg-primary text-primary-foreground"
+            )}
+          >
+            {badge.featured && (
+              <Star className="h-3 w-3 fill-current" strokeWidth={2} />
+            )}
+            {badge.label}
+          </span>
         )}
 
         {showFavorite && onToggleFavorite && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-2 top-2 h-8 w-8 rounded-full bg-background/90 text-muted-foreground shadow-sm hover:bg-background hover:text-red-500"
+          <button
+            type="button"
+            aria-label={
+              isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"
+            }
+            aria-pressed={isFavorite}
+            className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/95 text-muted-foreground shadow-sm transition-colors hover:text-destructive"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -160,54 +226,112 @@ export const ListingCard = ({
             }}
           >
             <Heart
-              className={cn("h-4 w-4", isFavorite ? "fill-red-500 text-red-500" : "")}
+              className={cn(
+                "h-[18px] w-[18px]",
+                isFavorite ? "fill-destructive text-destructive" : ""
+              )}
+              strokeWidth={1.75}
             />
-          </Button>
+          </button>
         )}
       </div>
 
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        {showCategory && categoryLabel && (
-          <p className="text-[11px] text-muted-foreground">{categoryLabel}</p>
-        )}
-
-        <p className="text-base font-heading font-semibold tracking-tight text-foreground">
-          {formatPrice(listing.price, listing.currency || "XOF")}
+      <div className={cn("flex min-w-0 flex-1 flex-col p-3", variant === "list" && "sm:p-4")}>
+        <p className="tnum text-price font-bold tracking-[-0.01em] text-foreground">
+          {priceAmount}
+          {priceSuffix && (
+            <span className="ml-1 text-meta font-medium tracking-normal text-muted-foreground">
+              {priceSuffix}
+            </span>
+          )}
         </p>
 
-        <h3 className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground/85 group-hover:text-foreground">
+        <h3
+          className={cn(
+            "mt-1 line-clamp-2 text-card font-medium text-foreground",
+            variant === "grid" && "min-h-10"
+          )}
+        >
           {listing.title}
         </h3>
 
-        {showSeller && sellerName && (
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Avatar className="h-4 w-4 border border-border">
-              <AvatarImage src={listing.profiles?.avatar_url || undefined} alt="" />
-              <AvatarFallback className="text-[8px]">
-                {sellerInitial}
-              </AvatarFallback>
-            </Avatar>
-            <span className="truncate">{sellerName.split(" ")[0]}</span>
-          </div>
+        {variant === "list" && listing.description?.trim() && (
+          <p className="mt-1.5 line-clamp-2 hidden text-ui text-muted-foreground sm:block">
+            {listing.description.trim()}
+          </p>
         )}
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1.5 text-[11px] text-muted-foreground">
-          <span className="inline-flex min-w-0 items-center gap-1">
-            <MapPin className="h-3 w-3 shrink-0" />
-            <span className="truncate">{listing.location || "BF"}</span>
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-2">
-            {showViews && viewCount > 0 && (
-              <span className="inline-flex items-center gap-0.5">
-                <Eye className="h-3 w-3" />
-                {formatViewsCount(viewCount)}
+        <div className="mt-auto pt-2">
+          <div className="tnum flex items-center justify-between gap-2 text-meta text-muted-foreground">
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">
+                {listing.location || "Burkina Faso"}
               </span>
-            )}
-            <span className="inline-flex items-center gap-0.5">
-              <Clock className="h-3 w-3" />
-              {formatRelativeTime(listing.created_at)}
             </span>
-          </span>
+            <span className="shrink-0">
+              {formatCompactTime(listing.created_at) !== "à l'instant" && (
+                <span className="hidden sm:inline">il y a </span>
+              )}
+              {formatCompactTime(listing.created_at)}
+            </span>
+          </div>
+
+          {(metaExtras.length > 0 ||
+            (showSeller && sellerName) ||
+            (showViews && viewCount > 0)) && (
+            <div className="mt-1 flex items-center gap-2 text-meta text-muted-foreground">
+              {showSeller && sellerName && (
+                <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
+                  <Avatar className="h-5 w-5 border border-border">
+                    <AvatarImage
+                      src={listing.profiles?.avatar_url || undefined}
+                      alt=""
+                    />
+                    <AvatarFallback className="text-caption font-medium">
+                      {sellerInitial}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="truncate">{sellerName.split(" ")[0]}</span>
+                </span>
+              )}
+              {metaExtras.length > 0 && (
+                <span className="shrink-0">{metaExtras.join(" · ")}</span>
+              )}
+              {showViews && viewCount > 0 && (
+                <span className="tnum ml-auto hidden shrink-0 items-center gap-1 sm:inline-flex">
+                  <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {formatViewsCount(viewCount)}
+                </span>
+              )}
+            </div>
+          )}
+
+          {showCompare && (
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              aria-pressed={inCompare}
+              aria-label={
+                inCompare
+                  ? `Retirer « ${listing.title} » de la comparaison`
+                  : `Ajouter « ${listing.title} » à la comparaison`
+              }
+              className={cn(
+                "-ml-2 mt-1 inline-flex h-11 items-center gap-1.5 rounded-md px-2 text-ui font-medium transition-colors",
+                inCompare
+                  ? "bg-primary/10 font-semibold text-primary"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {inCompare ? (
+                <Check className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />
+              ) : (
+                <GitCompareArrows className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              )}
+              {inCompare ? "Dans la comparaison" : "Comparer"}
+            </button>
+          )}
         </div>
       </div>
     </Link>

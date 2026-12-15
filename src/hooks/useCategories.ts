@@ -96,16 +96,16 @@ export const useCategories = () => {
     return 'Package';
   }, []);
 
-  // Couleurs legacy (cartes admin / anciens call sites) — le home utilise ToneMap côté UI
+  // Fond neutre unique : les catégories n'ont pas de couleur propre
   const getColorForCategory = useCallback((index: number): string => {
     const colors = [
-      'bg-sky-100',
-      'bg-amber-100',
-      'bg-violet-100',
-      'bg-rose-100',
-      'bg-teal-100',
-      'bg-slate-200',
-      'bg-orange-100',
+      'bg-muted',
+      'bg-muted',
+      'bg-muted',
+      'bg-muted',
+      'bg-muted',
+      'bg-muted',
+      'bg-muted',
       'bg-muted',
     ];
     return colors[index % colors.length];
@@ -134,7 +134,7 @@ export const useCategories = () => {
       icon: 'Car',
       count: '0',
       listing_count: 0,
-      color: 'bg-sky-100',
+      color: 'bg-muted',
       href: '/category/vehicules'
     },
     {
@@ -144,7 +144,7 @@ export const useCategories = () => {
       icon: 'Building2',
       count: '0',
       listing_count: 0,
-      color: 'bg-amber-100',
+      color: 'bg-muted',
       href: '/category/immobilier'
     },
     {
@@ -154,7 +154,7 @@ export const useCategories = () => {
       icon: 'Smartphone',
       count: '0',
       listing_count: 0,
-      color: 'bg-violet-100',
+      color: 'bg-muted',
       href: '/category/telephones'
     },
     {
@@ -164,7 +164,7 @@ export const useCategories = () => {
       icon: 'Shirt', 
       count: '0',
       listing_count: 0,
-      color: 'bg-rose-100',
+      color: 'bg-muted',
       href: '/category/mode'
     }
   ], []);

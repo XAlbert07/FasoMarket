@@ -1,81 +1,80 @@
-// AuthCallback.tsx - VERSION CORRIGÉE
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { supabase } from '@/lib/supabase'
-import { useToast } from '@/hooks/use-toast'
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { supabase } from "@/lib/supabase";
+import { useToast } from "@/hooks/use-toast";
 
+/**
+ * Retour de vérification email (V4). Lit les paramètres en query et en
+ * fragment d'URL (les deux formes renvoyées par Supabase selon la
+ * configuration), confirme la session, puis redirige. Aucun token
+ * n'est journalisé ni affiché.
+ */
 const AuthCallback = () => {
-  const navigate = useNavigate()
-  const { toast } = useToast()
-  const [isProcessing, setIsProcessing] = useState(false)
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const startedRef = useRef(false);
 
   useEffect(() => {
-    // Vérifier si on vient bien d'une vérification email
-    const params = new URLSearchParams(window.location.search)
-    const type = params.get('type')
-    const accessToken = params.get('access_token')
-    
-    
-    // Ne traiter que si c'est une vraie vérification email (avec token dans l'URL)
-    if (!accessToken || type !== 'signup') {
-      navigate('/', { replace: true })
-      return
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    const query = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const type = query.get("type") || hash.get("type");
+    const hasToken = Boolean(
+      query.get("access_token") || hash.get("access_token") || query.get("code")
+    );
+
+    if (type === "recovery") {
+      navigate("/reset-password", { replace: true });
+      return;
     }
 
-    if (isProcessing) {
-      return
+    if (!hasToken && type !== "signup") {
+      navigate("/", { replace: true });
+      return;
     }
 
-    setIsProcessing(true)
-    
-    const handleEmailVerification = async () => {
+    const verify = async () => {
       try {
-        // Échanger le token contre une session
-        const { data, error } = await supabase.auth.getSession()
-        
-        if (error) {
-          console.error('Erreur récupération session:', error)
+        // Laisser le client Supabase établir la session depuis l'URL.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const { data, error } = await supabase.auth.getSession();
+        if (error || !data.session) {
           toast({
-            title: "Erreur de vérification",
-            description: "Impossible de vérifier votre email. Veuillez réessayer.",
-            variant: "destructive"
-          })
-          navigate('/login', { replace: true })
-          return
+            title: "Vérification impossible",
+            description:
+              "Le lien a peut-être expiré. Connectez-vous, ou demandez un nouvel email de confirmation.",
+            variant: "destructive",
+          });
+          navigate("/login", { replace: true });
+          return;
         }
-
-        if (data.session) {
-          
-          toast({
-            title: "Email vérifié !",
-            description: "Votre compte est maintenant actif. Bienvenue sur FasoMarket !",
-          })
-          
-          // Nettoyer le sessionStorage
-          sessionStorage.removeItem('signup_pending_verification')
-          
-          // Rediriger vers l'accueil après un court délai
-          setTimeout(() => {
-            navigate('/', { replace: true })
-          }, 1500)
-        }
-      } catch (error) {
-        console.error('Exception lors de la vérification:', error)
-        navigate('/login', { replace: true })
+        sessionStorage.removeItem("signup_pending_verification");
+        toast({
+          title: "Email vérifié",
+          description: "Votre compte est actif. Bienvenue sur FasoMarket.",
+        });
+        setTimeout(() => navigate("/", { replace: true }), 1200);
+      } catch {
+        navigate("/login", { replace: true });
       }
-    }
+    };
 
-    handleEmailVerification()
-  }, [navigate, toast, isProcessing])
+    verify();
+  }, [navigate, toast]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-        <p className="text-muted-foreground">Vérification de votre email...</p>
+    <AuthShell title="Vérification de votre email">
+      <div className="py-4 text-center" aria-busy="true">
+        <div className="skeleton-pulse mx-auto h-11 w-full max-w-xs rounded-lg bg-muted" />
+        <p className="mt-4 text-body text-muted-foreground">
+          Un instant, nous confirmons votre compte…
+        </p>
       </div>
-    </div>
-  )
-}
+    </AuthShell>
+  );
+};
 
-export default AuthCallback
+export default AuthCallback;

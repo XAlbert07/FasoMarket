@@ -14,18 +14,16 @@ export default {
 		container: {
 			center: true,
 			padding: {
-				DEFAULT: '1rem',      // 16px sur mobile - optimal pour les petits écrans
-				sm: '1.5rem',         // 24px sur small screens 
-				md: '2rem',           // 32px sur tablettes
-				lg: '3rem',           // 48px sur desktop
-				xl: '4rem',           // 64px sur grande largeur
+				DEFAULT: '1rem',
+				md: '1.5rem',
+				lg: '2rem',
 			},
 			screens: {
 				sm: '640px',
 				md: '768px', 
 				lg: '1024px',
 				xl: '1280px',
-				'2xl': '1400px'
+				'2xl': '1280px'
 			}
 		},
 		
@@ -47,29 +45,39 @@ export default {
 		extend: {
 			// Typographie optimisée pour la lecture mobile
 			fontFamily: {
-				'body': ['IBM Plex Sans', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
-				'heading': ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+				// Une seule famille pour tout : Inter (texte, titres, prix)
+				'body': ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+				'heading': ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
 			},
 			
-			// Tailles de police mobile-first
+			// Échelle typographique V3 — ratio ~1,25, aucune taille hors échelle
+			// dans les composants (voir contexte.md, section V3).
 			fontSize: {
-				'xs': ['0.75rem', { lineHeight: '1rem' }],      // 12px
-				'sm': ['0.875rem', { lineHeight: '1.25rem' }],  // 14px
-				'base': ['1rem', { lineHeight: '1.5rem' }],     // 16px - base idéale mobile
-				'lg': ['1.125rem', { lineHeight: '1.75rem' }],  // 18px
-				'xl': ['1.25rem', { lineHeight: '1.75rem' }],   // 20px
-				'2xl': ['1.5rem', { lineHeight: '2rem' }],      // 24px
-				'3xl': ['1.875rem', { lineHeight: '2.25rem' }], // 30px
-				'4xl': ['2.25rem', { lineHeight: '2.5rem' }],   // 36px
-				'5xl': ['3rem', { lineHeight: '1' }],           // 48px
-				'6xl': ['3.75rem', { lineHeight: '1' }],        // 60px
-				
-				// Tailles spéciales mobile
-				'mobile-h1': ['1.75rem', { lineHeight: '2rem' }],    // 28px pour titre mobile
-				'mobile-h2': ['1.5rem', { lineHeight: '1.875rem' }], // 24px
-				'mobile-h3': ['1.25rem', { lineHeight: '1.5rem' }],  // 20px
+				'caption': ['0.75rem', { lineHeight: '1rem' }],        // 12/16 badges, libellés nav basse
+				'meta': ['0.8125rem', { lineHeight: '1.125rem' }],    // 13/18 ville, date, compteurs
+				'ui': ['0.875rem', { lineHeight: '1.25rem' }],        // 14/20 corps d'interface
+				'body': ['0.9375rem', { lineHeight: '1.375rem' }],    // 15/22 corps de lecture
+				'card': ['0.9375rem', { lineHeight: '1.25rem' }],     // 15/20 titre de carte annonce
+				'price': ['1.0625rem', { lineHeight: '1.375rem' }],   // 17/22 prix (700, tabular)
+				'button': ['0.9375rem', { lineHeight: '1.25rem' }],   // 15/20 boutons (600)
+				'nav': ['0.875rem', { lineHeight: '1.25rem' }],       // 14/20 navigation (500)
+				'section': ['1.25rem', { lineHeight: '1.625rem', letterSpacing: '-0.02em' }],  // 20/26 titres de section (600)
+				'page': ['1.5rem', { lineHeight: '1.875rem', letterSpacing: '-0.025em' }],     // 24/30 titre de page mobile (700)
+				'page-lg': ['1.75rem', { lineHeight: '2.125rem', letterSpacing: '-0.025em' }], // 28/34 titre de page desktop (700)
+
+				// Alias historiques alignés sur l'échelle (pages non refondues)
+				'xs': ['0.75rem', { lineHeight: '1rem' }],
+				'sm': ['0.875rem', { lineHeight: '1.25rem' }],
+				'base': ['1rem', { lineHeight: '1.5rem' }],
+				'lg': ['1.125rem', { lineHeight: '1.75rem' }],
+				'xl': ['1.25rem', { lineHeight: '1.625rem' }],
+				'2xl': ['1.5rem', { lineHeight: '1.875rem' }],
+				'3xl': ['1.875rem', { lineHeight: '2.25rem' }],
+				'4xl': ['2.25rem', { lineHeight: '2.5rem' }],
+				'5xl': ['3rem', { lineHeight: '1' }],
+				'6xl': ['3.75rem', { lineHeight: '1' }],
 			},
-			
+
 			// Espacements optimisés mobile
 			spacing: {
 				'mobile-xs': '0.25rem',   // 4px
@@ -95,11 +103,6 @@ export default {
 			},
 			
 			colors: {
-				/* Couleurs nationales du Burkina Faso */
-				'bf-red': 'hsl(var(--bf-red))',
-				'bf-green': 'hsl(var(--bf-green))',
-				'bf-yellow': 'hsl(var(--bf-yellow))',
-				
 				/* Système de couleurs design */
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',
@@ -142,17 +145,27 @@ export default {
 					DEFAULT: 'hsl(var(--card))',
 					foreground: 'hsl(var(--card-foreground))',
 					border: 'hsl(var(--card-border))'
-				}
+				},
+				amber: {
+					DEFAULT: 'hsl(var(--amber))',
+					hover: 'hsl(var(--amber-hover))',
+					foreground: 'hsl(var(--amber-foreground))',
+					soft: 'hsl(var(--amber-soft))'
+				},
+				pine: {
+					DEFAULT: 'hsl(var(--pine))',
+					foreground: 'hsl(var(--pine-foreground))'
+				},
+				paper: 'hsl(var(--paper))'
 			},
 			
 			borderRadius: {
 				lg: 'var(--radius)',
 				md: 'calc(var(--radius) - 2px)',
 				sm: 'calc(var(--radius) - 4px)',
-				// Bordures adaptées au mobile
-				'mobile': '0.5rem',      // 8px - plus doux pour mobile
-				'mobile-lg': '0.75rem',  // 12px
-				'mobile-xl': '1rem',     // 16px
+				'mobile': '0.5rem',
+				'mobile-lg': '0.5rem',
+				'mobile-xl': '0.625rem'
 			},
 			
 			boxShadow: {

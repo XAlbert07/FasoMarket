@@ -10,6 +10,10 @@ import { lazy, Suspense } from "react";
 import ScrollToTop from "./components/ScrollToTop"; 
 import ProtectedRoute from "./components/ProtectedRoute";
 import { SuspensionGuard } from '@/components/SuspensionGuard';
+import OfflineBanner from "./components/OfflineBanner";
+import CompareBar from "./components/compare/CompareBar";
+import EcoIndicator from "./components/EcoIndicator";
+import InstallPrompt from "./components/InstallPrompt";
 
 // IMPORTANT : Les pages critiques ne sont PAS en lazy loading
 // Cela élimine complètement la latence de chargement initial
@@ -102,6 +106,12 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <OfflineBanner />
+            {/* Montages globaux V5 : comparateur (se masque si sélection
+                vide), indicateur éco, invitation à installer. */}
+            <CompareBar />
+            <EcoIndicator />
+            <InstallPrompt />
             <ScrollToTop />
             
             <Routes>

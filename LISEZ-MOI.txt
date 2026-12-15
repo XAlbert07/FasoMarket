@@ -1,0 +1,22 @@
+FasoMarket — icônes alignées sur la V3
+=====================================
+
+Constat : les anciennes icônes icon-192.png, icon-512.png et store_icon.png
+sont quasi uniformément gris très clair (#EAEAEA) : installée sur un téléphone,
+l'application est pratiquement invisible. La maskable garde l'ancien vert
+#0F766E au lieu du vert V3 #0B5D3B.
+
+Nouvelles icônes : même marque que le logo de l'interface (carré vert
+#0B5D3B, F blanc, coins arrondis 20 %), aucun élément décoratif ajouté.
+
+Où les placer :
+- public/icons/icon-192.png          -> icon-192.png
+- public/icons/icon-512.png          -> icon-512.png
+- public/icons/icon-512-maskable.png -> icon-512-maskable.png (plein cadre, F dans la zone sûre)
+- public/favicon.ico                 -> favicon.ico (16/32/48)
+- store_icon.png (racine)            -> store_icon.png (512, plein cadre pour le Play Store)
+- apple-touch-icon.png               -> optionnel, 180x180 plein cadre
+
+À aligner aussi quand tu régénéreras le TWA : themeColor #0F766E -> #0B5D3B
+dans twa-manifest.json et app/src/main/res/raw/web_app_manifest.json.
+Le manifest web (public/manifest.webmanifest) est déjà en #0b5d3b.

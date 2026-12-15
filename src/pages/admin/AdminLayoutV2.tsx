@@ -1,8 +1,22 @@
-import { NavLink, Outlet } from "react-router-dom";
-import { Badge } from "@/components/ui/badge";
-import { Shield, Gavel, Users, Package, Scale, BarChart3 } from "lucide-react";
+import { Link, NavLink, Outlet } from "react-router-dom";
+import {
+  ArrowLeft,
+  BarChart3,
+  Gavel,
+  Package,
+  Scale,
+  Shield,
+  Users,
+} from "lucide-react";
+import { Logo } from "@/components/Logo";
+import { cn } from "@/lib/utils";
 import { AdminDashboardProvider } from "@/pages/admin/AdminDashboardContext";
 
+/**
+ * Coquille admin (V4) : bandeau pine, navigation aux tokens, états
+ * actifs verts. Seule la coquille est refondue ici ; les pages admin
+ * internes ne sont pas touchées.
+ */
 const navItems = [
   { to: "/admin/moderation", label: "Modération", icon: Gavel },
   { to: "/admin/users", label: "Utilisateurs", icon: Users },
@@ -11,56 +25,64 @@ const navItems = [
   { to: "/admin/insights", label: "Analyses", icon: BarChart3 },
 ];
 
-const linkClassName = ({ isActive }: { isActive: boolean }) =>
-  `inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors ${
-    isActive
-      ? "bg-foreground text-background"
-      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-  }`;
-
-const AdminLayoutV2 = () => {
-  return (
-    <AdminDashboardProvider>
-      <div className="min-h-screen bg-background">
-        <header className="border-b border-border bg-card">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-6">
-            <div className="inline-flex items-center gap-2">
-              <div className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background">
-                <Shield className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold">Console Admin</p>
-                <p className="text-xs text-muted-foreground">FasoMarket v2</p>
-              </div>
-            </div>
-            <Badge variant="outline" className="text-xs">
-              Admin
-            </Badge>
+const AdminLayoutV2 = () => (
+  <AdminDashboardProvider>
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="bg-pine text-pine-foreground">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
+          <div className="flex items-center gap-3">
+            <Logo tone="light" markClassName="h-8 w-8" />
+            <span
+              className="hidden h-6 w-px bg-pine-foreground/25 sm:block"
+              aria-hidden="true"
+            />
+            <p className="flex items-center gap-1.5 text-ui font-semibold">
+              <Shield className="h-4 w-4" strokeWidth={1.75} />
+              Console d'administration
+            </p>
           </div>
-        </header>
-
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 md:px-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <aside className="rounded-lg border border-border bg-card p-3 lg:sticky lg:top-6 lg:h-fit">
-            <nav className="flex gap-2 overflow-auto lg:flex-col">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink key={item.to} to={item.to} className={linkClassName}>
-                    <Icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
-          </aside>
-
-          <main>
-            <Outlet />
-          </main>
+          <Link
+            to="/"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-ui font-medium text-pine-foreground/85 transition-colors hover:text-pine-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+            Retour au site
+          </Link>
         </div>
+      </header>
+
+      <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-5 px-4 py-5 md:px-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-6 lg:py-6">
+        <aside className="self-start rounded-lg border border-border bg-card p-2 lg:sticky lg:top-6">
+          <nav
+            className="scrollbar-none flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"
+            aria-label="Sections d'administration"
+          >
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-ui font-medium transition-colors",
+                    isActive
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )
+                }
+              >
+                <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="min-w-0">
+          <Outlet />
+        </main>
       </div>
-    </AdminDashboardProvider>
-  );
-};
+    </div>
+  </AdminDashboardProvider>
+);
 
 export default AdminLayoutV2;

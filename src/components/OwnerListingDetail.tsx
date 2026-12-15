@@ -48,12 +48,11 @@ import { useToast } from "@/hooks/use-toast";
 import { formatPrice, formatRelativeTime } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { shareListing } from "@/lib/share";
 
 // Interfaces 
 interface RealListingStats {
   totalViews: number;
-  todayViews: number;
-  weekViews: number;
   favoriteCount: number;
   contactsCount: number;
   messagesCount: number;
@@ -177,15 +176,10 @@ const OwnerListingDetail = () => {
         .eq('listing_id', listing.id)
         .eq('receiver_id', listing.user_id);
 
-      // Utilisation des vues existantes et calculs estimatifs
       const totalViews = listing.views_count || 0;
-      const todayViews = Math.floor(totalViews * 0.1);
-      const weekViews = Math.floor(totalViews * 0.3);
 
       const realStats: RealListingStats = {
         totalViews,
-        todayViews, 
-        weekViews,
         favoriteCount: favoriteCount || 0,
         contactsCount: messagesCount || 0,
         messagesCount: messagesCount || 0,
@@ -448,20 +442,20 @@ const OwnerListingDetail = () => {
           <div className="space-y-4">
             {/* Skeleton mobile-optimisé */}
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-muted rounded animate-pulse" />
+              <div className="w-8 h-8 bg-muted rounded skeleton-pulse" />
               <div className="flex-1">
-                <div className="h-6 bg-muted rounded w-48 animate-pulse mb-2" />
-                <div className="h-4 bg-muted rounded w-32 animate-pulse" />
+                <div className="h-6 bg-muted rounded w-48 skeleton-pulse mb-2" />
+                <div className="h-4 bg-muted rounded w-32 skeleton-pulse" />
               </div>
             </div>
             
             <div className="grid grid-cols-2 gap-3">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="aspect-square bg-muted rounded-lg animate-pulse" />
+                <div key={i} className="aspect-square bg-muted rounded-lg skeleton-pulse" />
               ))}
             </div>
             
-            <div className="h-48 bg-muted rounded-lg animate-pulse" />
+            <div className="h-48 bg-muted rounded-lg skeleton-pulse" />
           </div>
         </main>
         <Footer />
@@ -478,10 +472,10 @@ const OwnerListingDetail = () => {
           <div className="max-w-md mx-auto text-center">
             <Card>
               <CardContent className="p-6">
-                <div className="w-16 h-16 mx-auto bg-red-100 rounded-full flex items-center justify-center mb-4">
-                  <AlertTriangle className="w-8 h-8 text-red-600" />
+                <div className="w-16 h-16 mx-auto bg-destructive/10 rounded-full flex items-center justify-center mb-4">
+                  <AlertTriangle className="w-8 h-8 text-destructive" />
                 </div>
-                <h1 className="text-xl font-bold mb-2">Annonce introuvable</h1>
+                <h1 className="mb-2 text-section font-semibold">Annonce introuvable</h1>
                 <p className="text-muted-foreground text-sm mb-4">
                   Cette annonce n'existe pas ou vous n'avez pas les droits pour la consulter.
                 </p>
@@ -520,7 +514,7 @@ const OwnerListingDetail = () => {
             
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <div className={`w-2 h-2 rounded-full ${
-                listing.status === 'active' ? 'bg-green-500' : 'bg-orange-500'
+                listing.status === 'active' ? 'bg-primary' : 'bg-amber'
               }`} />
               <span>{listing.status === 'active' ? 'Actif' : 'En pause'}</span>
             </div>
@@ -555,7 +549,7 @@ const OwnerListingDetail = () => {
                 asChild
                 onClick={() => setShowMobileMenu(false)}
               >
-                <Link to={`/listing/${listing.id}`} target="_blank">
+                <Link to={`/listing/${listing.id}?preview=buyer`} target="_blank">
                   <ExternalLink className="w-4 h-4 mr-2" />
                   Voir l'annonce publique
                 </Link>
@@ -564,12 +558,13 @@ const OwnerListingDetail = () => {
               <Button
                 variant="ghost"
                 className="w-full justify-start text-sm px-4 py-2"
-                onClick={() => {
-                  if (navigator.share) {
-                    navigator.share({
-                      title: listing.title,
-                      url: `${window.location.origin}/listing/${listing.id}`
-                    });
+                onClick={async () => {
+                  const result = await shareListing(
+                    listing.title,
+                    `${window.location.origin}/listing/${listing.id}`
+                  );
+                  if (result === 'copied') {
+                    toast({ title: "Lien copié", description: "Le lien de l'annonce a été copié." });
                   }
                   setShowMobileMenu(false);
                 }}
@@ -582,7 +577,7 @@ const OwnerListingDetail = () => {
               
               <Button
                 variant="ghost"
-                className="w-full justify-start text-sm px-4 py-2 text-red-600 hover:text-red-700 hover:bg-red-50"
+                className="w-full justify-start text-sm px-4 py-2 text-destructive hover:text-destructive hover:bg-destructive/5"
                 onClick={() => {
                  openDeleteDialog();
                  setShowMobileMenu(false);
@@ -601,7 +596,7 @@ const OwnerListingDetail = () => {
         {/* DESKTOP: En-tête traditionnel conservé pour la cohérence */}
         <div className="hidden md:flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
           <div>
-            <h1 className="text-2xl font-bold text-foreground mb-2">
+            <h1 className="mb-2 text-page font-bold text-foreground lg:text-page-lg">
               Gestion de votre annonce
             </h1>
             <p className="text-muted-foreground">
@@ -653,10 +648,10 @@ const OwnerListingDetail = () => {
         <div className="md:hidden mb-4">
           <div className="space-y-3">
             <div>
-              <h1 className="text-lg font-bold leading-tight line-clamp-2">
+              <h1 className="line-clamp-2 text-section font-semibold leading-tight">
                 {listing.title}
               </h1>
-              <div className="text-xl font-bold text-primary mt-1">
+              <div className="tnum mt-1 text-page font-bold text-foreground">
                 {formatPrice(listing.price, listing.currency)}
               </div>
             </div>
@@ -683,22 +678,22 @@ const OwnerListingDetail = () => {
           <div className="mb-6">
             <Card className={`${
               suspensionInfo.isAdminAction 
-                ? 'border-red-200 bg-red-50 dark:bg-red-950' 
-                : 'border-yellow-200 bg-yellow-50 dark:bg-yellow-950'
+                ? 'border-destructive/30 bg-destructive/5' 
+                : 'border-amber/40 bg-amber-soft/60'
             }`}>
               <CardContent className="p-4">
                 <div className="flex items-start gap-3">
                   {suspensionInfo.isAdminAction ? (
-                    <Shield className="h-5 w-5 text-red-600 mt-0.5 flex-shrink-0" />
+                    <Shield className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" />
                   ) : (
-                    <AlertTriangle className="h-5 w-5 text-yellow-600 mt-0.5 flex-shrink-0" />
+                    <AlertTriangle className="h-5 w-5 text-amber mt-0.5 flex-shrink-0" />
                   )}
                   
                   <div className="flex-1 min-w-0">
                     <div className={`text-sm ${
                       suspensionInfo.isAdminAction 
-                        ? 'text-red-800 dark:text-red-200' 
-                        : 'text-yellow-800 dark:text-yellow-200'
+                        ? 'text-foreground' 
+                        : 'text-foreground'
                     }`}>
                       <strong className="block mb-1">
                         {suspensionInfo.isAdminAction ? 'Suspension administrative' : 'Annonce en pause'}
@@ -717,12 +712,12 @@ const OwnerListingDetail = () => {
 
                 {/* Actions de réactivation pour mobile */}
                 {listing.status === 'suspended' && suspensionInfo.canReactivate && (
-                  <div className="mt-3 pt-3 border-t border-yellow-200 dark:border-yellow-700">
+                  <div className="mt-3 pt-3 border-t border-amber/40">
                     <Button
                       size="sm"
                       onClick={handleResumeListing}
                       disabled={isUpdatingStatus}
-                      className="w-full bg-yellow-600 hover:bg-yellow-700 text-white"
+                      className="w-full"
                     >
                       <Play className="w-4 h-4 mr-2" />
                       {isUpdatingStatus ? "Réactivation en cours..." : "Réactiver maintenant"}
@@ -740,21 +735,18 @@ const OwnerListingDetail = () => {
             <div className="flex gap-3 pb-2">
               <Card className="flex-shrink-0 w-32">
                 <CardContent className="p-3 text-center">
-                  <Eye className="h-4 w-4 text-blue-600 mx-auto mb-1" />
-                  <div className="text-lg font-bold">
+                  <Eye className="h-4 w-4 text-primary mx-auto mb-1" />
+                  <div className="tnum text-price font-bold">
                     {statsLoading ? "..." : stats?.totalViews || 0}
                   </div>
                   <div className="text-xs text-muted-foreground">Vues totales</div>
-                  {!statsLoading && stats && (
-                    <div className="text-xs text-green-600">+{stats.todayViews} aujourd'hui</div>
-                  )}
                 </CardContent>
               </Card>
               
               <Card className="flex-shrink-0 w-32">
                 <CardContent className="p-3 text-center">
-                  <Heart className="h-4 w-4 text-red-500 mx-auto mb-1" />
-                  <div className="text-lg font-bold">
+                  <Heart className="h-4 w-4 text-destructive mx-auto mb-1" />
+                  <div className="tnum text-price font-bold">
                     {statsLoading ? "..." : stats?.favoriteCount || 0}
                   </div>
                   <div className="text-xs text-muted-foreground">Favoris</div>
@@ -763,21 +755,21 @@ const OwnerListingDetail = () => {
               
               <Card className="flex-shrink-0 w-32">
                 <CardContent className="p-3 text-center">
-                  <MessageCircle className="h-4 w-4 text-green-600 mx-auto mb-1" />
-                  <div className="text-lg font-bold">
+                  <MessageCircle className="h-4 w-4 text-primary mx-auto mb-1" />
+                  <div className="tnum text-price font-bold">
                     {contactsLoading ? "..." : contacts.length}
                   </div>
                   <div className="text-xs text-muted-foreground">Messages</div>
                   {unreadMessages > 0 && (
-                    <div className="text-xs text-red-600 font-medium">{unreadMessages} non lus</div>
+                    <div className="text-xs text-destructive font-medium">{unreadMessages} non lus</div>
                   )}
                 </CardContent>
               </Card>
               
               <Card className="flex-shrink-0 w-32">
                 <CardContent className="p-3 text-center">
-                  <TrendingUp className="h-4 w-4 text-purple-600 mx-auto mb-1" />
-                  <div className="text-lg font-bold">
+                  <TrendingUp className="h-4 w-4 text-primary mx-auto mb-1" />
+                  <div className="tnum text-price font-bold">
                     {stats?.totalViews && stats.totalViews > 0 ? 
                       ((stats.contactsCount / stats.totalViews) * 100).toFixed(1) + '%' : 
                       '0%'
@@ -797,7 +789,7 @@ const OwnerListingDetail = () => {
               {Array.from({ length: 4 }).map((_, i) => (
                 <Card key={i}>
                   <CardContent className="p-4 text-center">
-                    <div className="animate-pulse space-y-2">
+                    <div className="skeleton-pulse space-y-2">
                       <div className="w-8 h-8 bg-muted rounded mx-auto"></div>
                       <div className="w-16 h-6 bg-muted rounded mx-auto"></div>
                       <div className="w-20 h-4 bg-muted rounded mx-auto"></div>
@@ -810,17 +802,16 @@ const OwnerListingDetail = () => {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
               <Card>
                 <CardContent className="p-4 text-center">
-                  <Eye className="h-5 w-5 text-blue-600 mx-auto mb-2" />
-                  <div className="text-2xl font-bold">{stats.totalViews}</div>
+                  <Eye className="h-5 w-5 text-primary mx-auto mb-2" />
+                  <div className="tnum text-page font-bold">{stats.totalViews}</div>
                   <div className="text-sm text-muted-foreground">Vues totales</div>
-                  <div className="text-xs text-green-600">+{stats.todayViews} aujourd'hui</div>
                 </CardContent>
               </Card>
               
               <Card>
                 <CardContent className="p-4 text-center">
-                  <Heart className="h-5 w-5 text-red-500 mx-auto mb-2" />
-                  <div className="text-2xl font-bold">{stats.favoriteCount}</div>
+                  <Heart className="h-5 w-5 text-destructive mx-auto mb-2" />
+                  <div className="tnum text-page font-bold">{stats.favoriteCount}</div>
                   <div className="text-sm text-muted-foreground">Favoris</div>
                   <div className="text-xs text-muted-foreground">
                     {stats.totalViews > 0 ? ((stats.favoriteCount / stats.totalViews) * 100).toFixed(1) : 0}% des vues
@@ -830,10 +821,10 @@ const OwnerListingDetail = () => {
               
               <Card>
                 <CardContent className="p-4 text-center">
-                  <MessageCircle className="h-5 w-5 text-green-600 mx-auto mb-2" />
-                  <div className="text-2xl font-bold">{stats.contactsCount}</div>
+                  <MessageCircle className="h-5 w-5 text-primary mx-auto mb-2" />
+                  <div className="tnum text-page font-bold">{stats.contactsCount}</div>
                   <div className="text-sm text-muted-foreground">Messages reçus</div>
-                  <div className="text-xs text-green-600">
+                  <div className="text-xs text-primary">
                     {stats.totalViews > 0 ? ((stats.contactsCount / stats.totalViews) * 100).toFixed(1) : 0}% de conversion
                   </div>
                 </CardContent>
@@ -841,8 +832,8 @@ const OwnerListingDetail = () => {
               
               <Card>
                 <CardContent className="p-4 text-center">
-                  <TrendingUp className="h-5 w-5 text-purple-600 mx-auto mb-2" />
-                  <div className="text-2xl font-bold">{stats.isActive ? 'Actif' : 'Inactif'}</div>
+                  <TrendingUp className="h-5 w-5 text-primary mx-auto mb-2" />
+                  <div className="tnum text-page font-bold">{stats.isActive ? 'Actif' : 'Inactif'}</div>
                   <div className="text-sm text-muted-foreground">Statut</div>
                   <div className="text-xs text-muted-foreground">
                     Mis à jour {formatRelativeTime(listing.updated_at)}
@@ -910,7 +901,7 @@ const OwnerListingDetail = () => {
               {/* Actions secondaires */}
               <div className="space-y-2">
                 <Button variant="ghost" size="sm" className="w-full justify-start h-10" asChild>
-                  <Link to={`/listing/${listing.id}`} target="_blank">
+                  <Link to={`/listing/${listing.id}?preview=buyer`} target="_blank">
                     <Eye className="w-4 h-4 mr-2" />
                     Voir comme acheteur
                     <ExternalLink className="w-3 h-3 ml-auto" />
@@ -938,14 +929,14 @@ const OwnerListingDetail = () => {
                 <div className="mt-4 pt-4 border-t border-border space-y-3">
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div className="text-center p-2 bg-muted rounded">
-                      <div className="text-lg font-bold text-blue-600">
-                        {stats?.weekViews || 0}
+                      <div className="text-lg font-bold text-primary">
+                        {stats?.totalViews || 0}
                       </div>
-                      <div className="text-xs text-muted-foreground">Vues cette semaine</div>
+                      <div className="text-xs text-muted-foreground">Vues totales</div>
                     </div>
                     
                     <div className="text-center p-2 bg-muted rounded">
-                      <div className="text-lg font-bold text-green-600">
+                      <div className="text-lg font-bold text-primary">
                         {stats?.totalViews && stats.totalViews > 0 ? 
                           ((stats.favoriteCount / stats.totalViews) * 100).toFixed(1) + '%' : 
                           '0%'
@@ -978,7 +969,7 @@ const OwnerListingDetail = () => {
                   <MessageCircle className="w-4 h-4" />
                   Messages
                   {unreadMessages > 0 && (
-                    <Badge variant="destructive" className="text-xs px-2 py-0">
+                    <Badge className="border-0 bg-amber px-2 py-0 text-caption font-semibold text-amber-foreground">
                       {unreadMessages}
                     </Badge>
                   )}
@@ -1000,7 +991,7 @@ const OwnerListingDetail = () => {
                 <div className="space-y-3">
                   {Array.from({ length: 2 }).map((_, i) => (
                     <div key={i} className="border rounded-lg p-3">
-                      <div className="animate-pulse space-y-2">
+                      <div className="skeleton-pulse space-y-2">
                         <div className="flex justify-between items-center">
                           <div className="w-24 h-4 bg-muted rounded" />
                           <div className="w-16 h-6 bg-muted rounded" />
@@ -1022,7 +1013,7 @@ const OwnerListingDetail = () => {
                           <h4 className="font-medium text-sm flex items-center gap-2">
                             <span className="truncate">{contact.prospectName}</span>
                             {contact.status === 'unread' && (
-                              <Badge variant="destructive" className="text-xs px-1 py-0">
+                              <Badge className="border-0 bg-amber px-1.5 py-0 text-caption font-semibold text-amber-foreground">
                                 Nouveau
                               </Badge>
                             )}
@@ -1217,8 +1208,8 @@ const OwnerListingDetail = () => {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div>
-                    <h3 className="font-semibold text-lg mb-2">{listing.title}</h3>
-                    <div className="text-2xl font-bold text-primary mb-3">
+                    <h3 className="mb-2 text-body font-semibold">{listing.title}</h3>
+                    <div className="tnum mb-3 text-page font-bold text-foreground">
                       {formatPrice(listing.price, listing.currency)}
                     </div>
                     
@@ -1329,7 +1320,7 @@ const OwnerListingDetail = () => {
                     <Users className="h-5 w-5" />
                     Messages reçus
                     {unreadMessages > 0 && (
-                      <Badge variant="destructive">
+                      <Badge className="border-0 bg-amber font-semibold text-amber-foreground">
                         {unreadMessages} non lus
                       </Badge>
                     )}
@@ -1343,7 +1334,7 @@ const OwnerListingDetail = () => {
                     <div className="space-y-4">
                       {Array.from({ length: 3 }).map((_, i) => (
                         <div key={i} className="border rounded-lg p-4">
-                          <div className="animate-pulse space-y-3">
+                          <div className="skeleton-pulse space-y-3">
                             <div className="flex justify-between">
                               <div className="w-32 h-4 bg-muted rounded" />
                               <div className="w-20 h-6 bg-muted rounded" />
@@ -1384,11 +1375,10 @@ const OwnerListingDetail = () => {
                                 )}
                               </div>
                             </div>
-                            <Badge variant={
-                              contact.status === 'unread' ? 'destructive' :
-                              contact.status === 'read' ? 'secondary' :
-                              'default'
-                            }>
+                            <Badge
+                              variant={contact.status === 'unread' ? undefined : contact.status === 'read' ? 'secondary' : 'default'}
+                              className={contact.status === 'unread' ? 'border-0 bg-amber font-semibold text-amber-foreground' : undefined}
+                            >
                               {contact.status === 'unread' && 'Non lu'}
                               {contact.status === 'read' && 'Lu'}
                               {contact.status === 'replied' && 'Répondu'}
@@ -1435,14 +1425,14 @@ const OwnerListingDetail = () => {
                   ) : (
                     <div className="text-center py-12">
                       <Users className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
-                      <h3 className="font-semibold mb-2 text-lg">Aucun message pour le moment</h3>
+                      <h3 className="mb-2 text-body font-semibold">Aucun message pour le moment</h3>
                       <p className="text-muted-foreground text-sm max-w-md mx-auto">
                         Les personnes intéressées par votre annonce apparaîtront ici. 
                         Assurez-vous que votre annonce est visible et attractive.
                       </p>
                       <div className="mt-6">
                         <Button variant="outline" asChild>
-                          <Link to={`/listing/${listing.id}`} target="_blank">
+                          <Link to={`/listing/${listing.id}?preview=buyer`} target="_blank">
                             <Eye className="h-4 w-4 mr-2" />
                             Voir votre annonce
                           </Link>
@@ -1467,7 +1457,7 @@ const OwnerListingDetail = () => {
                   </Button>
                   
                   <Button variant="outline" className="w-full" asChild>
-                    <Link to={`/listing/${listing.id}`} target="_blank">
+                    <Link to={`/listing/${listing.id}?preview=buyer`} target="_blank">
                       <Eye className="h-4 w-4 mr-2" />
                       Voir comme acheteur
                     </Link>
@@ -1525,8 +1515,8 @@ const OwnerListingDetail = () => {
                   ) : stats ? (
                     <div className="space-y-3 text-sm">
                       <div className="flex justify-between">
-                        <span>Vues cette semaine :</span>
-                        <span className="font-medium">{stats.weekViews}</span>
+                        <span>Vues totales :</span>
+                        <span className="font-medium">{stats.totalViews}</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Dans les favoris :</span>
@@ -1556,7 +1546,7 @@ const OwnerListingDetail = () => {
               {listing.status === 'suspended' && listing.suspension_type === 'admin' && (
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-orange-600">Besoin d'aide ?</CardTitle>
+                    <CardTitle >Besoin d'aide ?</CardTitle>
                   </CardHeader>
                   <CardContent className="text-sm space-y-3">
                     <p>Votre annonce a été suspendue par notre équipe de modération.</p>
@@ -1583,31 +1573,31 @@ const OwnerListingDetail = () => {
               {stats && (
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-blue-600">Conseils d'optimisation</CardTitle>
+                    <CardTitle className="text-primary">Conseils d'optimisation</CardTitle>
                   </CardHeader>
                   <CardContent className="text-sm space-y-3">
                     {stats.totalViews < 10 && (
-                      <p className="p-2 bg-blue-50 rounded text-blue-800">
+                      <p className="border-l-2 border-primary/40 pl-3 text-ui text-muted-foreground">
                         Votre annonce a peu de vues. Essayez d'améliorer le titre et d'ajouter plus d'images.
                       </p>
                     )}
                     {stats.favoriteCount === 0 && stats.totalViews > 5 && (
-                      <p className="p-2 bg-yellow-50 rounded text-yellow-800">
+                      <p className="border-l-2 border-primary/40 pl-3 text-ui text-muted-foreground">
                         Aucune personne n'a mis votre annonce en favoris. Le prix est peut-être trop élevé.
                       </p>
                     )}
                     {stats.contactsCount === 0 && stats.totalViews > 20 && (
-                      <p className="p-2 bg-orange-50 rounded text-orange-800">
+                      <p className="border-l-2 border-primary/40 pl-3 text-ui text-muted-foreground">
                         Beaucoup de vues mais aucun contact. Vérifiez vos informations de contact.
                       </p>
                     )}
                     {stats.totalViews > 0 && (stats.contactsCount / stats.totalViews) > 0.05 && (
-                      <p className="p-2 bg-green-50 rounded text-green-800">
+                      <p className="border-l-2 border-primary/40 pl-3 text-ui text-muted-foreground">
                         Excellent taux de conversion ! Votre annonce attire l'attention.
                       </p>
                     )}
                     {(!listing.images || listing.images.length === 0) && (
-                      <p className="p-2 bg-amber-50 rounded text-amber-800">
+                      <p className="border-l-2 border-primary/40 pl-3 text-ui text-muted-foreground">
                         Ajoutez des photos pour augmenter l'intérêt des acheteurs.
                       </p>
                     )}
@@ -1662,7 +1652,7 @@ const OwnerListingDetail = () => {
                 className="h-12 px-3"
                 asChild
               >
-                <Link to={`/listing/${listing.id}`} target="_blank">
+                <Link to={`/listing/${listing.id}?preview=buyer`} target="_blank">
                   <ExternalLink className="w-4 h-4" />
                 </Link>
               </Button>

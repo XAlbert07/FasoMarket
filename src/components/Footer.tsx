@@ -1,59 +1,64 @@
 import { Facebook, Instagram, Mail, MapPin, Phone } from "lucide-react";
 import { Link } from "react-router-dom";
+import { Logo } from "@/components/Logo";
 
 const popularCategories = [
-  { name: "Vehicules", href: "/category/vehicules" },
+  { name: "Véhicules", href: "/category/vehicules" },
   { name: "Immobilier", href: "/category/immobilier" },
-  { name: "Telephones", href: "/category/telephones" },
+  { name: "Téléphones", href: "/category/telephones" },
   { name: "Maison & Jardin", href: "/category/maison" },
 ];
 
 const platformLinks = [
   { name: "Comment publier", href: "/how-to-publish" },
-  { name: "Aide & Support", href: "/help-support" },
-  { name: "A propos", href: "/about" },
+  { name: "Aide et support", href: "/help-support" },
+  { name: "À propos", href: "/about" },
   { name: "Blog", href: "/blog" },
 ];
 
 const legalLinks = [
   { name: "Conditions d'utilisation", href: "/terms-of-service" },
-  { name: "Politique de confidentialite", href: "/privacy-policy" },
-  { name: "Mentions legales", href: "/legal-notice" },
+  { name: "Politique de confidentialité", href: "/privacy-policy" },
+  { name: "Mentions légales", href: "/legal-notice" },
 ];
 
 export const Footer = () => {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-border bg-surface">
-      <div className="container mx-auto px-4 py-14">
-        <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
+    <footer className="bg-pine text-pine-foreground">
+      <div className="container mx-auto px-4 py-10 md:py-12">
+        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
           <div>
-            <div className="mb-4 flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded bg-primary text-[11px] font-heading font-bold tracking-wide text-primary-foreground">
-                FM
-              </span>
-              <span className="text-xl font-heading font-bold tracking-tight text-foreground">FasoMarket</span>
-            </div>
-            <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-              Marketplace locale pour acheter et vendre au Burkina Faso avec une experience claire, fiable et rapide.
+            <Logo tone="light" markClassName="h-9 w-9" />
+            <p className="mt-4 max-w-xs text-ui text-pine-foreground/75">
+              Petites annonces au Burkina Faso. Achetez et vendez dans votre
+              ville, en contactant directement les vendeurs.
             </p>
             <div className="mt-5 flex items-center gap-2">
-              <a href="#" aria-label="Facebook" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground">
-                <Facebook className="h-4 w-4" />
+              <a
+                href="#"
+                aria-label="Facebook"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-pine-foreground/25 text-pine-foreground/80 transition-colors hover:bg-pine-foreground/10 hover:text-pine-foreground"
+              >
+                <Facebook className="h-[18px] w-[18px]" strokeWidth={1.75} />
               </a>
-              <a href="#" aria-label="Instagram" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground">
-                <Instagram className="h-4 w-4" />
+              <a
+                href="#"
+                aria-label="Instagram"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-pine-foreground/25 text-pine-foreground/80 transition-colors hover:bg-pine-foreground/10 hover:text-pine-foreground"
+              >
+                <Instagram className="h-[18px] w-[18px]" strokeWidth={1.75} />
               </a>
             </div>
           </div>
 
           <div>
-            <h3 className="mb-4 text-sm font-semibold uppercase tracking-[0.1em] text-muted-foreground">Categories</h3>
-            <ul className="space-y-2.5 text-sm">
+            <h3 className="mb-3 text-meta font-semibold text-pine-foreground">Catégories</h3>
+            <ul className="space-y-1 text-ui">
               {popularCategories.map((link) => (
                 <li key={link.name}>
-                  <Link to={link.href} className="text-foreground/85 hover:text-foreground">
+                  <Link to={link.href} className="inline-block py-1 text-pine-foreground/75 transition-colors hover:text-pine-foreground">
                     {link.name}
                   </Link>
                 </li>
@@ -62,11 +67,11 @@ export const Footer = () => {
           </div>
 
           <div>
-            <h3 className="mb-4 text-sm font-semibold uppercase tracking-[0.1em] text-muted-foreground">Plateforme</h3>
-            <ul className="space-y-2.5 text-sm">
+            <h3 className="mb-3 text-meta font-semibold text-pine-foreground">FasoMarket</h3>
+            <ul className="space-y-1 text-ui">
               {platformLinks.map((link) => (
                 <li key={link.name}>
-                  <Link to={link.href} className="text-foreground/85 hover:text-foreground">
+                  <Link to={link.href} className="inline-block py-1 text-pine-foreground/75 transition-colors hover:text-pine-foreground">
                     {link.name}
                   </Link>
                 </li>
@@ -75,29 +80,33 @@ export const Footer = () => {
           </div>
 
           <div>
-            <h3 className="mb-4 text-sm font-semibold uppercase tracking-[0.1em] text-muted-foreground">Contact</h3>
-            <ul className="space-y-3 text-sm text-foreground/85">
-              <li className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 text-primary" />
+            <h3 className="mb-3 text-meta font-semibold text-pine-foreground">Contact</h3>
+            <ul className="space-y-2 text-ui text-pine-foreground/75">
+              <li className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
                 <span>Koudougou, Burkina Faso</span>
               </li>
-              <li className="flex items-start gap-2">
-                <Phone className="mt-0.5 h-4 w-4 text-primary" />
-                <a href="tel:+22660194555" className="hover:text-foreground">+226 60 19 45 55</a>
+              <li className="flex items-start gap-2.5">
+                <Phone className="mt-0.5 h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+                <a href="tel:+22660194555" className="tnum transition-colors hover:text-pine-foreground">
+                  +226 60 19 45 55
+                </a>
               </li>
-              <li className="flex items-start gap-2">
-                <Mail className="mt-0.5 h-4 w-4 text-primary" />
-                <a href="mailto:contact@fasomarket.bf" className="hover:text-foreground">contact@fasomarket.bf</a>
+              <li className="flex items-start gap-2.5">
+                <Mail className="mt-0.5 h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+                <a href="mailto:contact@fasomarket.bf" className="transition-colors hover:text-pine-foreground">
+                  contact@fasomarket.bf
+                </a>
               </li>
             </ul>
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col gap-4 border-t border-border pt-6 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
-          <p>© {year} FasoMarket. Tous droits reserves.</p>
-          <div className="flex flex-wrap gap-5">
+        <div className="mt-10 flex flex-col gap-3 border-t border-pine-foreground/15 pt-6 text-meta text-pine-foreground/70 md:flex-row md:items-center md:justify-between">
+          <p>© {year} FasoMarket. Tous droits réservés.</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
             {legalLinks.map((link) => (
-              <Link key={link.name} to={link.href} className="hover:text-foreground">
+              <Link key={link.name} to={link.href} className="transition-colors hover:text-pine-foreground">
                 {link.name}
               </Link>
             ))}

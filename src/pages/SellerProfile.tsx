@@ -1,363 +1,236 @@
-// pages/SellerProfile.tsx
-
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  CalendarDays,
+  Flag,
+  MapPin,
+  MessageCircle,
+  Package,
+  Phone,
+  Share2,
+  UserCheck,
+  UserPlus,
+} from "lucide-react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { EnhancedReportDialog } from "@/components/EnhancedReportDialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { SmartImage } from "@/components/ui/SmartImage"; 
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import ListingCard from "@/components/listings/ListingCard";
-import { 
-  MapPin, 
-  Calendar, 
-  Star, 
-  Eye, 
-  MessageCircle, 
-  Phone, 
-  CheckCircle, 
-  Crown,
-  Package,
-  User,
-  Flag,
-  Shield,
-  MoreVertical,
-  Share2,
-  AlertTriangle,
-  Info,
-  Mail,
-  ArrowLeft,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  TrendingUp,
-  Award,
-  Clock
-} from "lucide-react";
-import { formatDistanceToNow } from 'date-fns';
-import { fr } from 'date-fns/locale';
+import {
+  ProfileSkeleton,
+  ProfileStars,
+  profileMemberSince,
+  profileToListing,
+} from "@/components/account/ProfileShared";
 import { formatRelativeTime } from "@/lib/utils";
+import { shareListing } from "@/lib/share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { useSellerProfile } from "@/hooks/useSellerProfile";
+import { useSellerListings } from "@/hooks/useSellerListings";
+import { useSellerReviews } from "@/hooks/useSellerReviews";
+import { useFavorites } from "@/hooks/useFavorites";
+import {
+  RETENTION_CHANGED_EVENT,
+  isFollowingSeller,
+  toggleFollowSeller,
+} from "@/lib/retention";
 
-// Hooks spécialisés
-import { useSellerProfile } from '@/hooks/useSellerProfile';
-import { useSellerListings } from '@/hooks/useSellerListings';
-import { useSellerReviews } from '@/hooks/useSellerReviews';
-import { useFavorites } from '@/hooks/useFavorites';
+const LISTINGS_STEP = 12;
+const REVIEWS_STEP = 10;
 
+/**
+ * Profil vendeur public (V4). Toutes les réponses affichées viennent des
+ * hooks Supabase existants : annonces actives, note et nombre d'avis
+ * calculés sur la table reviews, ancienneté depuis created_at.
+ * Aucun taux de réponse ni temps de réponse : ces champs ne sont pas
+ * mesurés par la plateforme, ils ne sont donc pas affichés.
+ */
 const SellerProfile = () => {
   const { sellerId } = useParams<{ sellerId: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuthContext();
-  
-  //  Gestion intelligente de la navigation de retour
+
   const searchParams = new URLSearchParams(window.location.search);
-  const returnTo = searchParams.get('returnTo');
-  const returnUrl = searchParams.get('returnUrl');
-  
-  // États pour l'interface mobile optimisée
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const returnTo = searchParams.get("returnTo");
+  const returnUrl = searchParams.get("returnUrl");
+
   const [showFullBio, setShowFullBio] = useState(false);
-  const [activeTab, setActiveTab] = useState('listings');
   const [showContactOptions, setShowContactOptions] = useState(false);
-  const [showAvatarModal, setShowAvatarModal] = useState(false);
-  const heroRef = useRef<HTMLDivElement>(null);
-  
-  // Récupération des données avec gestion d'erreur
-  const { 
+  const [listingsLimit, setListingsLimit] = useState(LISTINGS_STEP);
+  const [reviewsLimit, setReviewsLimit] = useState(REVIEWS_STEP);
+
+  const {
     profile,
-    stats,
     loading: profileLoading,
-    error: profileError
-  } = useSellerProfile(sellerId || '');
-  
-  const { 
+    error: profileError,
+  } = useSellerProfile(sellerId || "");
+
+  const {
     listings,
-    loading,
-    error,
-    isEmpty,
-    hasResults,
+    loading: listingsLoading,
+    error: listingsError,
     pagination,
-    nextPage
-  } = useSellerListings(sellerId || '', { 
-    status: 'active',
-    limit: 12
-  });
-  
-  const { 
+    updateFilters: updateListingsFilters,
+  } = useSellerListings(sellerId || "", { status: "active", limit: LISTINGS_STEP });
+
+  const {
     reviews,
     stats: reviewsStats,
     loading: reviewsLoading,
     error: reviewsError,
-    isEmpty: reviewsIsEmpty
-  } = useSellerReviews(sellerId || '', { 
-    limit: 8
-  });
+    updateFilters: updateReviewsFilters,
+  } = useSellerReviews(sellerId || "", { limit: REVIEWS_STEP });
 
-  const { favorites, addToFavorites, removeFromFavorites, loading: favLoading } = useFavorites();
+  const { favorites, addToFavorites, removeFromFavorites } = useFavorites();
 
-  /**
-   * Fonction pour gérer le retour intelligent
-   * Utilise les paramètres de retour pour revenir au bon endroit
-   */
-  const handleSmartBack = () => {
-    if (returnTo === 'messages' && returnUrl) {
-      try {
-        const decodedReturnUrl = decodeURIComponent(returnUrl);
-        navigate(decodedReturnUrl);
-        return;
-      } catch (error) {
-        console.error('Erreur lors du décodage de l\'URL de retour:', error);
-      }
-    }
-    
-    // Fallback: retour classique
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      navigate('/listings');
-    }
-  };
-
-  // Détection du scroll pour animations
+  // Suivi du vendeur (V5) : local à cet appareil, aucun envoi serveur.
+  const [following, setFollowing] = useState(false);
   useEffect(() => {
-    const handleScroll = () => {
-      if (heroRef.current) {
-        const scrolled = window.scrollY;
-        const rate = scrolled * -0.5;
-        heroRef.current.style.transform = `translateY(${rate}px)`;
-      }
-    };
+    if (!profile) return;
+    const sync = () => setFollowing(isFollowingSeller(profile.id));
+    sync();
+    window.addEventListener(RETENTION_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(RETENTION_CHANGED_EVENT, sync);
+  }, [profile]);
 
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  // Gestion des états avec fallbacks intelligents
-  const mainLoading = profileLoading;
-  const mainError = profileError || (!profile && !profileLoading ? 'Profil introuvable' : null);
-
-  // Fonction de contact améliorée avec options multiples
-  const handleContact = () => {
-    if (!profile) {
-      toast({
-        title: "Erreur",
-        description: "Informations du vendeur non disponibles",
-        variant: "destructive"
-      });
-      return;
-    }
-    setShowContactOptions(true);
-  };
-
-  // Fonction pour rediriger vers la conversation directe 
-  const handleDirectMessage = () => {
-    if (!user) {
-      toast({
-        title: "Connexion requise",
-        description: "Vous devez être connecté pour envoyer des messages privés.",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    if (!profile || !sellerId) {
-      toast({
-        title: "Erreur",
-        description: "Informations du vendeur non disponibles",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    const messageUrl = `/messages?` + new URLSearchParams({
-      sellerId: sellerId,
-      sellerName: profile.full_name,
-      sellerAvatar: profile.avatar_url || '',
-      direct: 'true'
-    }).toString();
-
-    navigate(messageUrl);
-    
+  const handleToggleFollow = () => {
+    if (!profile) return;
+    const nowFollowing = toggleFollowSeller({
+      id: profile.id,
+      name: profile.full_name,
+      avatarUrl: profile.avatar_url,
+    });
+    setFollowing(nowFollowing);
     toast({
-      title: "Ouverture de la conversation",
-      description: `Redirection vers votre conversation avec ${profile.full_name}...`,
+      title: nowFollowing
+        ? `Vous suivez ${profile.full_name}`
+        : `Vous ne suivez plus ${profile.full_name}`,
+      description: nowFollowing
+        ? "Ses nouvelles annonces apparaîtront sur votre accueil."
+        : undefined,
     });
   };
 
-  // Contact direct par téléphone
-  const handlePhoneCall = () => {
-    if (profile?.phone) {
-      window.location.href = `tel:${profile.phone}`;
-      setShowContactOptions(false);
-      toast({
-        title: "Appel en cours",
-        description: "Redirection vers l'application téléphone..."
-      });
-    }
-  };
-
-  // Contact par WhatsApp
-  const handleWhatsApp = () => {
-    if (profile?.phone) {
-      const message = encodeURIComponent(`Bonjour ${profile.full_name}, je vous contacte via votre profil FasoMarket.`);
-      window.open(`https://wa.me/${profile.phone.replace(/\D/g, '')}?text=${message}`, '_blank');
-      setShowContactOptions(false);
-    }
-  };
-
-  // Fonction de partage du profil optimisée mobile
-  const handleShare = async () => {
-    const shareData = {
-      title: `Profil de ${profile?.full_name || 'Vendeur'} sur FasoMarket`,
-      text: `Découvrez le profil de ${profile?.full_name || 'ce vendeur'} sur FasoMarket`,
-      url: window.location.href
-    };
-
-    if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+  const handleSmartBack = () => {
+    if (returnTo === "messages" && returnUrl) {
       try {
-        await navigator.share(shareData);
-      } catch (error) {
-        setIsShareModalOpen(true);
+        navigate(decodeURIComponent(returnUrl));
+        return;
+      } catch {
+        /* retour classique ci-dessous */
       }
+    }
+    if (window.history.length > 1) {
+      window.history.back();
     } else {
-      setIsShareModalOpen(true);
+      navigate("/listings");
     }
   };
 
-  // Fonction pour copier le lien du profil
-  const copyProfileLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
+  const handleDirectMessage = () => {
+    if (!profile || !sellerId) return;
+    if (!user) {
       toast({
-        title: "Lien copié",
-        description: "Le lien du profil a été copié dans le presse-papiers."
+        title: "Connexion requise",
+        description: "Connectez-vous pour envoyer un message à ce vendeur.",
+        variant: "destructive",
       });
-      setIsShareModalOpen(false);
-    } catch (error) {
+      navigate("/login", { state: { from: `/seller-profile/${sellerId}` } });
+      return;
+    }
+    const messageUrl =
+      "/messages?" +
+      new URLSearchParams({
+        sellerId,
+        sellerName: profile.full_name,
+        sellerAvatar: profile.avatar_url || "",
+        direct: "true",
+      }).toString();
+    navigate(messageUrl);
+  };
+
+  const handleShare = async () => {
+    const result = await shareListing(
+      `Profil de ${profile?.full_name || "ce vendeur"} sur FasoMarket`
+    );
+    if (result === "copied") {
+      toast({ title: "Lien copié", description: "Le lien du profil a été copié." });
+    } else if (result === "failed") {
       toast({
-        title: "Erreur",
-        description: "Impossible de copier le lien.",
-        variant: "destructive"
+        title: "Partage impossible",
+        description: "Copiez l'adresse de la page pour partager ce profil.",
+        variant: "destructive",
       });
     }
   };
 
-  // Gestion des favoris optimisée pour mobile
   const handleFavoriteToggle = async (listingId: string) => {
     if (!user) {
       toast({
         title: "Connexion requise",
         description: "Connectez-vous pour ajouter des annonces à vos favoris.",
-        variant: "destructive"
+        variant: "destructive",
       });
       return;
     }
-
-    const isFavorite = favorites.some(fav => fav.listing_id === listingId);
-    
+    const isFavorite = favorites.some((fav) => fav.listing_id === listingId);
     try {
       if (isFavorite) {
         await removeFromFavorites(listingId);
-        toast({
-          title: "Retiré des favoris",
-          description: "L'annonce a été retirée de vos favoris."
-        });
+        toast({ title: "Retiré des favoris" });
       } else {
         await addToFavorites(listingId);
-        toast({
-          title: "Ajouté aux favoris",
-          description: "L'annonce a été ajoutée à vos favoris."
-        });
+        toast({ title: "Ajouté aux favoris" });
       }
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible de modifier les favoris pour le moment.",
-        variant: "destructive"
+        variant: "destructive",
       });
     }
   };
 
-  // Fonction pour le rendu des étoiles optimisée
-  const renderStars = (rating: number, size = "h-4 w-4") => {
-    return Array.from({ length: 5 }, (_, i) => (
-      <Star
-        key={i}
-        className={`${size} ${
-          i < Math.floor(rating) ? 'text-yellow-400 fill-yellow-400' : 
-          i < rating ? 'text-yellow-400 fill-yellow-200' : 'text-gray-300'
-        }`}
-      />
-    ));
-  };
-
-  // Badges de confiance avec design mobile
-  const getTrustBadges = () => {
-    const badges = [];
-    
-    if (profile?.is_verified) {
-      badges.push({
-        icon: <CheckCircle className="h-3 w-3" />,
-        text: "Vérifié",
-        className: "bg-green-100 text-green-700 border-green-200"
-      });
-    }
-    
-    if (profile?.average_rating >= 4.7 && profile?.total_reviews >= 15) {
-      badges.push({
-        icon: <Crown className="h-3 w-3" />,
-        text: "Excellence",
-        className: "bg-yellow-100 text-yellow-700 border-yellow-200"
-      });
-    } else if (profile?.average_rating >= 4.5 && profile?.total_reviews >= 10) {
-      badges.push({
-        icon: <Shield className="h-3 w-3" />,
-        text: "Confiance",
-        className: "bg-primary/10 text-primary border-primary/20"
-      });
-    }
-    
-    return badges;
-  };
-
-  // États de chargement et d'erreur
-  if (mainLoading) {
+  if (profileLoading) {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="flex min-h-screen flex-col bg-background">
         <Header />
-        <main className="pb-4">
-          <div className="bg-white">
-            <div className="container mx-auto px-3 py-6">
-              <div className="animate-pulse space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="h-16 w-16 bg-slate-200 rounded-full"></div>
-                  <div className="flex-1 space-y-2">
-                    <div className="h-6 bg-slate-200 rounded w-2/3"></div>
-                    <div className="h-4 bg-slate-200 rounded w-1/2"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="container mx-auto px-3 py-4">
-            <div className="grid grid-cols-2 gap-3">
-              {[...Array(4)].map((_, i) => (
-                <div key={i} className="bg-white p-4 rounded-xl animate-pulse">
-                  <div className="h-8 bg-slate-200 rounded mb-2"></div>
-                  <div className="h-4 bg-slate-200 rounded w-3/4"></div>
-                </div>
-              ))}
+        <main className="container mx-auto flex-1 px-4 py-6">
+          <ProfileSkeleton />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (profileError || !profile) {
+    return (
+      <div className="flex min-h-screen flex-col bg-background">
+        <Header />
+        <main className="container mx-auto flex-1 px-4 py-10">
+          <div className="mx-auto max-w-md rounded-lg border border-border bg-card p-6 text-center">
+            <h1 className="text-page font-bold text-foreground">Profil introuvable</h1>
+            <p className="mt-2 text-body text-muted-foreground">
+              Ce profil vendeur n'existe pas ou n'est plus disponible.
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              <Button asChild className="w-full">
+                <Link to="/listings">Voir les annonces</Link>
+              </Button>
+              <Button variant="outline" className="w-full" onClick={handleSmartBack}>
+                {returnTo === "messages" ? "Retour aux messages" : "Retour"}
+              </Button>
             </div>
           </div>
         </main>
@@ -366,761 +239,477 @@ const SellerProfile = () => {
     );
   }
 
-  if (mainError || !profile) {
-    return (
-      <div className="min-h-screen bg-slate-50">
-        <Header />
-        <main className="container mx-auto px-3 py-8">
-          <Card className="border-0 shadow-lg">
-            <CardContent className="pt-12 pb-12 text-center space-y-6">
-              <div className="w-20 h-20 mx-auto bg-gradient-to-br from-red-400 to-red-600 rounded-full flex items-center justify-center">
-                <User className="w-10 h-10 text-white" />
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-xl font-bold">Profil introuvable</h2>
-                <p className="text-muted-foreground text-sm">
-                  Ce profil vendeur n'existe pas ou n'est plus disponible.
-                </p>
-              </div>
-              <div className="space-y-3">
-                <Button onClick={() => navigate('/listings')} className="w-full">
-                  Voir toutes les annonces
-                </Button>
-                <Button onClick={handleSmartBack} variant="outline" className="w-full">
-                  {returnTo === 'messages' ? 'Retour aux messages' : 'Retour'}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </main>
-        <Footer />
-      </div>
-    );
-  }
-
-  const trustBadges = getTrustBadges();
+  const memberSince = profileMemberSince(profile.created_at);
+  const hasReviews = profile.total_reviews > 0;
+  const isOwnProfile = user?.id === profile.id;
+  const bioIsLong = Boolean(profile.bio && profile.bio.length > 220);
+  // La répartition n'est complète que si tous les avis sont chargés.
+  const distributionComplete =
+    reviewsStats !== null && reviews.length >= profile.total_reviews && hasReviews;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-background">
       <Header />
-      
-      {/* Section Hero mobile-first */}
-      <div ref={heroRef} className="bg-surface border-b">
-        <div className="container mx-auto px-3 py-6">
-          {/* Navigation mobile - NOUVEAU: Bouton de retour intelligent */}
-          <div className="flex items-center justify-between mb-6">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleSmartBack}
-              className="p-2 flex items-center gap-2"
-            >
-              <ArrowLeft className="h-5 w-5" />
-              {returnTo === 'messages' && (
-                <span className="text-sm hidden sm:inline">Messages</span>
+
+      {/* Panneau d'ancrage vendeur : pine, présence nette, réponses d'abord */}
+      <section className="bg-pine text-pine-foreground">
+        <div className="container mx-auto px-4 py-5 md:py-7">
+          <button
+            type="button"
+            onClick={handleSmartBack}
+            className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-ui font-medium text-pine-foreground/80 transition-colors hover:text-pine-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+            {returnTo === "messages" ? "Retour aux messages" : "Retour"}
+          </button>
+
+          <div className="flex flex-wrap items-start gap-4 md:gap-5">
+            <Avatar className="h-16 w-16 shrink-0 border-2 border-pine-foreground/25 md:h-20 md:w-20">
+              <AvatarImage src={profile.avatar_url || undefined} alt="" />
+              <AvatarFallback className="bg-primary text-section font-bold text-primary-foreground">
+                {profile.full_name.charAt(0).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+
+            <div className="min-w-0 flex-1">
+              <h1 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-page font-bold md:text-page-lg">
+                <span className="break-words">{profile.full_name}</span>
+                {profile.is_verified && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-pine-foreground/30 px-2 py-0.5 text-caption font-semibold">
+                    <BadgeCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                    Vérifié
+                  </span>
+                )}
+              </h1>
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-pine-foreground/85">
+                {profile.city && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-4 w-4" strokeWidth={1.75} />
+                    {profile.city}
+                  </span>
+                )}
+                {memberSince && (
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarDays className="h-4 w-4" strokeWidth={1.75} />
+                    {memberSince}
+                  </span>
+                )}
+              </div>
+
+              {hasReviews ? (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-ui">
+                  <ProfileStars rating={profile.average_rating} />
+                  <span className="tnum font-semibold">
+                    {profile.average_rating.toFixed(1).replace(".", ",")}
+                  </span>
+                  <span className="text-pine-foreground/85">
+                    ({profile.total_reviews} avis)
+                  </span>
+                </p>
+              ) : (
+                <p className="mt-2 text-ui text-pine-foreground/85">
+                  Aucun avis pour le moment
+                </p>
               )}
-            </Button>
-            
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={handleShare} className="p-2">
-                <Share2 className="h-4 w-4" />
+            </div>
+
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              {!isOwnProfile && (
+                <Button
+                  onClick={() => setShowContactOptions(true)}
+                  className="min-h-11 flex-1 bg-pine-foreground font-semibold text-pine hover:bg-pine-foreground/90 sm:flex-none"
+                >
+                  <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+                  Contacter
+                </Button>
+              )}
+              {!isOwnProfile && (
+                <Button
+                  variant="outline"
+                  onClick={handleToggleFollow}
+                  aria-pressed={following}
+                  className="min-h-11 flex-1 border-pine-foreground/40 bg-transparent text-pine-foreground hover:bg-pine-foreground/10 hover:text-pine-foreground sm:flex-none"
+                >
+                  {following ? (
+                    <UserCheck className="h-4 w-4" strokeWidth={1.75} />
+                  ) : (
+                    <UserPlus className="h-4 w-4" strokeWidth={1.75} />
+                  )}
+                  {following ? "Ne plus suivre" : "Suivre"}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={handleShare}
+                className="min-h-11 border-pine-foreground/40 bg-transparent text-pine-foreground hover:bg-pine-foreground/10 hover:text-pine-foreground"
+              >
+                <Share2 className="h-4 w-4" strokeWidth={1.75} />
+                Partager
               </Button>
-              
-              <EnhancedReportDialog
-                profileId={sellerId}
-                profileName={profile.full_name}
-                trigger={
-                  <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700 p-2">
-                    <Flag className="h-4 w-4" />
-                  </Button>
-                }
-              />
+              {!isOwnProfile && (
+                <EnhancedReportDialog
+                  profileId={profile.id}
+                  profileName={profile.full_name}
+                  trigger={
+                    <Button
+                      variant="outline"
+                      className="min-h-11 border-pine-foreground/40 bg-transparent text-pine-foreground hover:bg-pine-foreground/10 hover:text-pine-foreground"
+                    >
+                      <Flag className="h-4 w-4" strokeWidth={1.75} />
+                      Signaler
+                    </Button>
+                  }
+                />
+              )}
             </div>
           </div>
 
-          {/* Profil principal mobile */}
-          <div className="space-y-4">
-            <div className="flex items-start gap-4">
-              <div className="relative">
-       {/* Avatar cliquable pour affichage en grand */}
-  <button
-    onClick={() => profile.avatar_url && setShowAvatarModal(true)}
-    className={`focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-full transition-transform active:scale-95 ${
-      profile.avatar_url ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
-    }`}
-    disabled={!profile.avatar_url}
-    aria-label="Voir la photo de profil en grand"
-  >
-    <Avatar className="h-20 w-20 ring-4 ring-white shadow-lg">
-      <AvatarImage 
-        src={profile.avatar_url} 
-        alt={`Photo de ${profile.full_name}`}
-        className="object-cover"
-      />
-      <AvatarFallback className="text-2xl font-bold bg-primary text-white">
-        {profile.full_name.charAt(0).toUpperCase()}
-      </AvatarFallback>
-    </Avatar>
-  </button>
-  
-  {/* Indicateur de présence en ligne */}
-  {new Date().getTime() - new Date(profile.created_at).getTime() < 3600000 && (
-    <div className="absolute bottom-0 right-0 h-5 w-5 bg-green-500 rounded-full border-3 border-white pointer-events-none"></div>
-  )}
-  
-  {/* Indicateur visuel que l'avatar est cliquable */}
-  {profile.avatar_url && (
-    <div className="absolute inset-0 rounded-full bg-black bg-opacity-0 hover:bg-opacity-10 transition-all duration-200 flex items-center justify-center pointer-events-none">
-      <Eye className="h-6 w-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
-    </div>
-  )}
-</div>
-              
-              <div className="flex-1 min-w-0 space-y-3">
-                <div>
-                  <h1 className="text-xl font-bold text-slate-900 truncate">
-                    {profile.full_name}
-                  </h1>
-                  
-                  {trustBadges.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {trustBadges.map((badge, index) => (
-                        <Badge 
-                          key={index}
-                          className={`text-xs ${badge.className}`}
-                        >
-                          {badge.icon}
-                          <span className="ml-1">{badge.text}</span>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1">
-                      {renderStars(profile.average_rating, "h-4 w-4")}
-                    </div>
-                    <span className="text-sm font-semibold text-slate-700">
-                      {profile.average_rating.toFixed(1)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      ({profile.total_reviews} avis)
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                    {profile.city && (
-                      <div className="flex items-center gap-1">
-                        <MapPin className="h-4 w-4" />
-                        <span>{profile.city}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1">
-                      <Calendar className="h-4 w-4" />
-                      <span>Depuis {new Date(profile.created_at).getFullYear()}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+          {profile.bio && (
+            <div className="mt-4 max-w-3xl">
+              <p className="text-body text-pine-foreground/90">
+                {bioIsLong && !showFullBio
+                  ? `${profile.bio.slice(0, 220)}…`
+                  : profile.bio}
+              </p>
+              {bioIsLong && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullBio((v) => !v)}
+                  className="mt-1 min-h-11 text-ui font-semibold underline underline-offset-4"
+                >
+                  {showFullBio ? "Voir moins" : "Voir plus"}
+                </button>
+              )}
             </div>
+          )}
+        </div>
+      </section>
 
-            {profile.bio && (
-              <div className="bg-white/80 backdrop-blur-sm p-4 rounded-xl border border-white/50 shadow-sm">
-                <div className="text-sm text-slate-700 leading-relaxed">
-                  <p className={showFullBio ? "" : "line-clamp-3"}>
-                    {profile.bio}
-                  </p>
-                  {profile.bio.length > 150 && (
-                    <button
-                      onClick={() => setShowFullBio(!showFullBio)}
-                      className="text-primary text-xs mt-2 flex items-center gap-1 hover:text-primary transition-colors font-medium"
-                    >
-                      {showFullBio ? (
-                        <>Voir moins <ChevronUp className="h-3 w-3" /></>
-                      ) : (
-                        <>Lire la suite <ChevronDown className="h-3 w-3" /></>
-                      )}
-                    </button>
-                  )}
-                </div>
+      <main className="container mx-auto flex-1 px-4 py-6 md:py-8">
+        {/* Réponses réelles, en une rangée nette */}
+        <dl className="grid grid-cols-2 gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-4 md:p-5">
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">
+              Annonces actives
+            </dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {profile.active_listings}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">
+              Annonces publiées
+            </dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {profile.total_listings}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">Note moyenne</dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {hasReviews
+                ? `${profile.average_rating.toFixed(1).replace(".", ",")} / 5`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-meta font-medium text-muted-foreground">Avis reçus</dt>
+            <dd className="tnum mt-0.5 text-section font-bold text-foreground">
+              {profile.total_reviews}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Ses annonces */}
+        <section className="mt-10" aria-labelledby="seller-listings-title">
+          <div className="section-rule flex flex-wrap items-baseline justify-between gap-2">
+            <h2
+              id="seller-listings-title"
+              className="text-section font-semibold text-foreground"
+            >
+              Annonces de {profile.full_name.split(" ")[0]}
+            </h2>
+            <span className="tnum text-meta text-muted-foreground">
+              {profile.active_listings} active{profile.active_listings !== 1 ? "s" : ""}
+            </span>
+          </div>
+
+          {listingsLoading && listings.length === 0 ? (
+            <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="skeleton-pulse aspect-[4/5] rounded-lg bg-muted" />
+              ))}
+            </div>
+          ) : listingsError ? (
+            <div className="mt-5 rounded-lg border border-border bg-card p-5 text-center">
+              <p className="text-body text-muted-foreground">
+                Les annonces n'ont pas pu être chargées.
+              </p>
+              <Button
+                variant="outline"
+                className="mt-3"
+                onClick={() => updateListingsFilters({ limit: listingsLimit })}
+              >
+                Réessayer
+              </Button>
+            </div>
+          ) : listings.length === 0 ? (
+            <div className="mt-5 rounded-lg border border-border bg-card p-6 text-center">
+              <Package
+                className="mx-auto h-8 w-8 text-muted-foreground"
+                strokeWidth={1.5}
+              />
+              <p className="mt-3 font-semibold text-foreground">
+                Aucune annonce active
+              </p>
+              <p className="mx-auto mt-1 max-w-sm text-body text-muted-foreground">
+                Ce vendeur n'a pas d'annonce en ligne pour le moment.
+              </p>
+              <Button asChild variant="outline" className="mt-4">
+                <Link to="/listings">Voir les autres annonces</Link>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
+                {listings.map((listing) => (
+                  <ListingCard
+                    key={listing.id}
+                    listing={profileToListing(listing, profile)}
+                    showCategory
+                    showSeller={false}
+                    showViews
+                    isFavorite={favorites.some((fav) => fav.listing_id === listing.id)}
+                    onToggleFavorite={handleFavoriteToggle}
+                    className="card-lift"
+                  />
+                ))}
               </div>
+              {listings.length < pagination.total && (
+                <div className="mt-6 text-center">
+                  <Button
+                    variant="outline"
+                    disabled={listingsLoading}
+                    onClick={() => {
+                      const next = listingsLimit + LISTINGS_STEP;
+                      setListingsLimit(next);
+                      updateListingsFilters({ limit: next });
+                    }}
+                  >
+                    {listingsLoading
+                      ? "Chargement…"
+                      : `Afficher plus d'annonces (${listings.length} sur ${pagination.total})`}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Avis */}
+        <section className="mt-12" aria-labelledby="seller-reviews-title">
+          <div className="section-rule flex flex-wrap items-baseline justify-between gap-2">
+            <h2
+              id="seller-reviews-title"
+              className="text-section font-semibold text-foreground"
+            >
+              Avis des acheteurs
+            </h2>
+            {hasReviews && (
+              <span className="tnum text-meta text-muted-foreground">
+                {profile.total_reviews} avis · moyenne{" "}
+                {profile.average_rating.toFixed(1).replace(".", ",")} / 5
+              </span>
             )}
           </div>
-        </div>
-      </div>
 
-      {/* Statistiques en grille mobile - DONNÉES CORRIGÉES */}
-      <div className="bg-white border-b">
-        <div className="container mx-auto px-3 py-4">
-          <div className="grid grid-cols-3 gap-3">
-            <Card className="border-0 shadow-sm bg-muted">
-              <CardContent className="p-4 text-center">
-                <div className="flex items-center justify-center mb-2">
-                  <Package className="h-6 w-6 text-primary" />
-                </div>
-                <div className="text-2xl font-bold text-foreground">
-                  {listings?.length || 0}
-                </div>
-                <p className="text-xs text-primary">Annonces</p>
-              </CardContent>
-            </Card>
-            
-            <Card className="border-0 shadow-sm bg-muted">
-              <CardContent className="p-4 text-center">
-                <div className="flex items-center justify-center mb-2">
-                  <Star className="h-6 w-6 text-yellow-600" />
-                </div>
-                <div className="text-2xl font-bold text-yellow-900">
-                  {profile.average_rating ? profile.average_rating.toFixed(1) : '0.0'}
-                </div>
-                <p className="text-xs text-yellow-700">Note</p>
-              </CardContent>
-            </Card>
-            
-            <Card className="border-0 shadow-sm bg-muted">
-              <CardContent className="p-4 text-center">
-                <div className="flex items-center justify-center mb-2">
-                  <MessageCircle className="h-6 w-6 text-green-600" />
-                </div>
-                <div className="text-2xl font-bold text-green-900">
-                  {reviews?.length || 0}
-                </div>
-                <p className="text-xs text-green-700">Avis</p>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </div>
-
-      <main className="container mx-auto px-3 py-4">
-        {profile.total_reviews === 0 && (
-          <Alert className="mb-4 border-amber-200 bg-amber-50">
-            <Info className="h-4 w-4 text-amber-600" />
-            <AlertDescription className="text-amber-700 text-sm">
-              Vendeur nouveau sur FasoMarket. Privilégiez les rencontres en lieu public 
-              et vérifiez les produits avant paiement.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* Navigation par onglets */}
-        <div className="sticky top-16 z-10 bg-slate-50 pb-2 mb-4">
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-2 h-12">
-              <TabsTrigger value="listings" className="text-sm">
-                Annonces ({listings?.length || 0})
-              </TabsTrigger>
-              <TabsTrigger value="reviews" className="text-sm">
-                Avis ({reviews?.length || 0})
-              </TabsTrigger>
-            </TabsList>
-
-            {/* Contenu des annonces avec SmartImage intégré */}
-            <TabsContent value="listings" className="mt-4 space-y-3">
-              {loading ? (
-                <div className="space-y-3 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
-                  {[...Array(4)].map((_, i) => (
-                    <div key={i} className="bg-white rounded-lg overflow-hidden border animate-pulse">
-                      {/* Mobile skeleton */}
-                      <div className="md:hidden flex">
-                        <div className="w-32 aspect-square bg-slate-200"></div>
-                        <div className="flex-1 p-3 space-y-2">
-                          <div className="h-4 bg-slate-200 rounded w-3/4"></div>
-                          <div className="h-4 bg-slate-200 rounded w-1/2"></div>
-                        </div>
-                      </div>
-                      {/* Desktop skeleton */}
-                      <div className="hidden md:block">
-                        <div className="aspect-square bg-slate-200"></div>
-                        <div className="p-3 space-y-2">
-                          <div className="h-4 bg-slate-200 rounded w-3/4"></div>
-                          <div className="h-4 bg-slate-200 rounded w-1/2"></div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : error ? (
-                <Alert className="border-red-200 bg-red-50">
-                  <AlertTriangle className="h-4 w-4 text-red-600" />
-                  <AlertDescription className="text-red-700 text-sm">
-                    Impossible de charger les annonces: {error}
-                  </AlertDescription>
-                </Alert>
-              ) : isEmpty ? (
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="pt-8 pb-8 text-center space-y-4">
-                    <div className="w-16 h-16 mx-auto bg-gradient-to-br from-slate-400 to-slate-600 rounded-full flex items-center justify-center">
-                      <Package className="w-8 h-8 text-white" />
-                    </div>
-                    <div className="space-y-2">
-                      <h3 className="text-lg font-semibold">Aucune annonce active</h3>
-                      <p className="text-muted-foreground text-sm">
-                        Ce vendeur n'a pas d'annonces actives pour le moment.
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                    {listings.map((listing) => (
-                      <ListingCard
-                        key={listing.id}
-                        listing={listing}
-                        isFavorite={favorites.some((fav) => fav.listing_id === listing.id)}
-                        onToggleFavorite={handleFavoriteToggle}
-                        showCategory={true}
-                        showSeller={false}
-                        showViews={true}
-                        className={favLoading ? "pointer-events-none opacity-70" : ""}
+          {distributionComplete && reviewsStats && (
+            <div className="mt-5 max-w-md space-y-1.5">
+              {[5, 4, 3, 2, 1].map((rating) => {
+                const count =
+                  reviewsStats.ratingDistribution[
+                    rating as keyof typeof reviewsStats.ratingDistribution
+                  ];
+                const percent =
+                  profile.total_reviews > 0
+                    ? Math.round((count / profile.total_reviews) * 100)
+                    : 0;
+                return (
+                  <div key={rating} className="flex items-center gap-2 text-meta">
+                    <span className="tnum w-14 shrink-0 font-medium text-foreground">
+                      {rating} étoile{rating>1?"s":""}
+                    </span>
+                    <div
+                      className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
+                      role="img"
+                      aria-label={`${count} avis à ${rating} étoiles`}
+                    >
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${percent}%` }}
                       />
-                    ))}
-                  </div>
-                  
-                  {hasResults && pagination.hasNextPage && (
-                    <div className="text-center pt-4">
-                      <Button
-                        onClick={nextPage}
-                        variant="outline"
-                        disabled={loading}
-                        className="w-full"
-                      >
-                        {loading ? 'Chargement...' : `Voir plus d'annonces (${pagination.total - listings.length} restantes)`}
-                        <ExternalLink className="w-4 h-4 ml-2" />
-                      </Button>
                     </div>
-                  )}
-                </>
-              )}
-            </TabsContent>
-
-            {/* Contenu des avis - VERSION MOBILE-FIRST avec avatars SmartImage */}
-            <TabsContent value="reviews" className="mt-4 space-y-4">
-              {reviewsLoading ? (
-                <div className="space-y-3 md:space-y-4">
-                  {[...Array(3)].map((_, i) => (
-                    <div key={i} className="bg-white p-3 md:p-4 rounded-xl border animate-pulse">
-                      <div className="flex items-center gap-2 md:gap-3 mb-3">
-                        <div className="h-8 w-8 md:h-10 md:w-10 bg-slate-200 rounded-full"></div>
-                        <div className="flex-1 space-y-1 md:space-y-2">
-                          <div className="h-3 md:h-4 bg-slate-200 rounded w-1/4"></div>
-                          <div className="h-2 md:h-3 bg-slate-200 rounded w-1/3"></div>
-                        </div>
-                      </div>
-                      <div className="space-y-1 md:space-y-2">
-                        <div className="h-2 md:h-3 bg-slate-200 rounded w-full"></div>
-                        <div className="h-2 md:h-3 bg-slate-200 rounded w-2/3"></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : reviewsError ? (
-                <Alert className="border-red-200 bg-red-50">
-                  <AlertTriangle className="h-4 w-4 text-red-600" />
-                  <AlertDescription className="text-red-700 text-sm">
-                    Impossible de charger les avis: {reviewsError}
-                  </AlertDescription>
-                </Alert>
-              ) : reviewsIsEmpty ? (
-                <Card className="border-0 shadow-sm">
-                  <CardContent className="pt-6 pb-6 md:pt-8 md:pb-8 text-center space-y-3 md:space-y-4">
-                    <div className="w-12 h-12 md:w-16 md:h-16 mx-auto bg-gradient-to-br from-amber-400 to-amber-600 rounded-full flex items-center justify-center">
-                      <MessageCircle className="w-6 h-6 md:w-8 md:h-8 text-white" />
-                    </div>
-                    <div className="space-y-1 md:space-y-2">
-                      <h3 className="text-base md:text-lg font-semibold">Aucun avis pour le moment</h3>
-                      <p className="text-muted-foreground text-sm">
-                        Ce vendeur n'a pas encore reçu d'avis de la part d'acheteurs.
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : (
-                <>
-                  {/* Statistiques des avis */}
-                  {reviewsStats && reviewsStats.totalReviews > 0 && (
-                    <div className="bg-primary/5 p-3 md:p-4 rounded-xl border border-primary/15 mb-4">
-                      <div className="text-center mb-3 md:mb-4">
-                        <div className="text-xl md:text-2xl font-bold text-primary">
-                          {reviewsStats.averageRating.toFixed(1)}
-                        </div>
-                        <div className="flex items-center justify-center gap-1 mb-1">
-                          {renderStars(reviewsStats.averageRating, "h-3 w-3 md:h-4 md:w-4")}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {reviewsStats.totalReviews} avis
-                        </p>
-                      </div>
-                      
-                      {/* Distribution des notes */}
-                      <div className="space-y-1">
-                        {[5, 4, 3, 2, 1].map((rating) => {
-                          const count = reviewsStats.ratingDistribution[rating as keyof typeof reviewsStats.ratingDistribution];
-                          const percentage = reviewsStats.totalReviews > 0 ? (count / reviewsStats.totalReviews) * 100 : 0;
-                          
-                          return (
-                            <div key={rating} className="flex items-center gap-2 text-xs">
-                              <span className="w-6 md:w-8 text-xs">{rating} ★</span>
-                              <div className="flex-1 bg-gray-200 rounded-full h-1.5 md:h-2">
-                                <div 
-                                  className="bg-yellow-400 h-1.5 md:h-2 rounded-full transition-all duration-500"
-                                  style={{ width: `${percentage}%` }}
-                                ></div>
-                              </div>
-                              <span className="w-6 md:w-8 text-right text-muted-foreground text-xs">{count}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Liste des avis avec avatars SmartImage */}
-                  <div className="space-y-3">
-                    {reviews.map((review) => (
-                      <Card key={review.id} className="border-0 shadow-sm hover:shadow-md transition-shadow">
-                        <CardContent className="p-3 md:p-4 space-y-2 md:space-y-3">
-                          {/* En-tête de l'avis */}
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-2 md:gap-3 flex-1 min-w-0">
-                              <Avatar className="h-8 w-8 md:h-10 md:w-10 flex-shrink-0">
-                                <AvatarImage 
-                                  src={review.reviewer_avatar} 
-                                  alt={review.reviewer_name}
-                                />
-                                <AvatarFallback className="bg-primary text-white text-xs md:text-sm">
-                                  {review.reviewer_name.charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-1 md:gap-2 flex-wrap">
-                                  <h4 className="font-medium text-sm truncate">
-                                    {review.reviewer_name}
-                                  </h4>
-                                  {review.is_verified_purchase && (
-                                    <Badge className="bg-green-100 text-green-700 border-green-200 text-xs">
-                                      <CheckCircle className="w-2 h-2 md:w-3 md:h-3 mr-1" />
-                                      Vérifié
-                                    </Badge>
-                                  )}
-                                </div>
-                                
-                                <div className="flex items-center gap-1 md:gap-2 mt-1">
-                                  <div className="flex items-center gap-0.5 md:gap-1">
-                                    {renderStars(review.rating, "h-2.5 w-2.5 md:h-3 md:w-3")}
-                                  </div>
-                                  <span className="text-xs text-muted-foreground">
-                                    {formatRelativeTime(review.created_at)}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Produit concerné */}
-                          <div className="bg-slate-50 p-2 md:p-3 rounded-lg">
-                            <p className="text-xs text-muted-foreground mb-1">Produit :</p>
-                            <p className="text-xs md:text-sm font-medium line-clamp-1">
-                              {review.listing_title}
-                            </p>
-                          </div>
-
-                          {/* Commentaire */}
-                          {review.comment && review.comment.trim() !== '' && (
-                            <div className="pt-1">
-                              <p className="text-sm text-slate-700 leading-relaxed">
-                                "{review.comment}"
-                              </p>
-                            </div>
-                          )}
-
-                          {/* Réponse du vendeur avec avatar SmartImage */}
-                          {review.response && (
-                            <div className="bg-primary/5 border-l-4 border-primary/20 p-2 md:p-3 rounded-r-lg mt-2">
-                              <div className="flex items-center gap-1 md:gap-2 mb-1 md:mb-2">
-                                <Avatar className="h-4 w-4 md:h-6 md:w-6">
-                                  <AvatarImage src={profile.avatar_url} alt={profile.full_name} />
-                                  <AvatarFallback className="bg-primary text-white text-xs">
-                                    {profile.full_name.charAt(0).toUpperCase()}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <span className="text-xs font-medium text-primary">
-                                  Réponse du vendeur
-                                </span>
-                                <span className="text-xs text-muted-foreground">
-                                  {formatRelativeTime(review.response.created_at)}
-                                </span>
-                              </div>
-                              <p className="text-xs md:text-sm text-primary">
-                                {review.response.message}
-                              </p>
-                            </div>
-                          )}
-
-                          {/* Actions sur l'avis */}
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                            <div className="flex items-center gap-2">
-                              {review.helpful_votes > 0 && (
-                                <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                                  <span>👍</span>
-                                  <span className="hidden md:inline">
-                                    {review.helpful_votes} personnes trouvent cet avis utile
-                                  </span>
-                                  <span className="md:hidden">
-                                    {review.helpful_votes} utile
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                            
-                            <button className="text-xs text-muted-foreground hover:text-slate-600 transition-colors">
-                              Signaler
-                            </button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-
-                  {/* Bouton "Voir plus d'avis" */}
-                  {reviewsStats && reviews.length < reviewsStats.totalReviews && (
-                    <div className="text-center pt-4">
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          navigate(`/seller/${sellerId}/reviews`);
-                        }}
-                        className="w-full"
-                      >
-                        Voir tous les avis ({reviewsStats.totalReviews})
-                        <ExternalLink className="w-4 h-4 ml-2" />
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-            </TabsContent>
-          </Tabs>
-        </div>
-      </main>
-
-      {/* STICKY BAR OPTIMISÉE */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t p-3 lg:hidden z-20 shadow-lg">
-        <div className="flex gap-2">
-          <Button 
-            onClick={handleContact} 
-            variant="outline"
-            className="flex-1 h-12 border-primary/20 text-primary hover:bg-primary/5"
-          >
-            <Phone className="h-5 w-5 mr-2" />
-            Contacter
-          </Button>
-          
-          <Button 
-            onClick={handleDirectMessage}
-            className="flex-1 h-12 bg-primary hover:bg-primary-hover"
-          >
-            <MessageCircle className="h-5 w-5 mr-2" />
-            Message
-          </Button>
-        </div>
-      </div>
-
-      {/* Padding pour la sticky bar */}
-      <div className="h-20 lg:hidden"></div>
-
-      {/* Modals */}
-      <Dialog open={showContactOptions} onOpenChange={setShowContactOptions}>
-        <DialogContent className="mx-3 rounded-xl sm:mx-auto bottom-0 sm:bottom-auto translate-y-0 sm:translate-y-[-50%] animate-slide-up">
-          <DialogHeader>
-            <DialogTitle className="text-lg">Contacter {profile.full_name}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Choisissez votre méthode de contact préférée
-            </p>
-            
-            <div className="grid gap-3">
-              {profile.phone && (
-                <Button
-                  onClick={handlePhoneCall}
-                  className="w-full h-12 justify-start bg-green-600 hover:bg-green-700"
-                >
-                  <Phone className="h-5 w-5 mr-3" />
-                  <div className="text-left">
-                    <div className="font-medium">Appeler</div>
-                    <div className="text-xs opacity-90">Appel direct</div>
-                  </div>
-                </Button>
-              )}
-              
-              {profile.phone && (
-                <Button
-                  onClick={handleWhatsApp}
-                  variant="outline"
-                  className="w-full h-12 justify-start border-green-200 hover:bg-green-50"
-                >
-                  <MessageCircle className="h-5 w-5 mr-3 text-green-600" />
-                  <div className="text-left">
-                    <div className="font-medium">WhatsApp</div>
-                    <div className="text-xs text-muted-foreground">Message instantané</div>
-                  </div>
-                </Button>
-              )}
-              
-              <Button
-                variant="outline"
-                className="w-full h-12 justify-start"
-                onClick={() => {
-                  setShowContactOptions(false);
-                  handleDirectMessage();
-                }}
-              >
-                <Mail className="h-5 w-5 mr-3" />
-                <div className="text-left">
-                  <div className="font-medium">Message privé</div>
-                  <div className="text-xs text-muted-foreground">Chat direct</div>
-                </div>
-              </Button>
-            </div>
-            
-            <div className="pt-2">
-              <Button
-                variant="ghost"
-                onClick={() => setShowContactOptions(false)}
-                className="w-full"
-              >
-                Annuler
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isShareModalOpen} onOpenChange={setIsShareModalOpen}>
-        <DialogContent className="mx-3 rounded-xl sm:mx-auto">
-          <DialogHeader>
-            <DialogTitle className="text-lg">Partager ce profil</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="text-sm text-muted-foreground">
-              Partagez le profil de {profile.full_name} avec vos contacts
-            </div>
-            
-            <div className="flex items-center space-x-2">
-              <input 
-                value={window.location.href} 
-                readOnly 
-                className="flex-1 px-3 py-2 border border-input rounded-md bg-background text-xs"
-              />
-              <Button onClick={copyProfileLink} size="sm">
-                Copier
-              </Button>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  const text = encodeURIComponent(`Découvrez le profil de ${profile.full_name} sur FasoMarket`);
-                  const url = encodeURIComponent(window.location.href);
-                  window.open(`https://wa.me/?text=${text} ${url}`, '_blank');
-                  setIsShareModalOpen(false);
-                }}
-                className="h-12"
-              >
-                <MessageCircle className="h-4 w-4 mr-2" />
-                WhatsApp
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  const text = encodeURIComponent(`Profil ${profile.full_name} sur FasoMarket`);
-                  const url = encodeURIComponent(window.location.href);
-                  window.open(`sms:?body=${text} ${url}`, '_blank');
-                  setIsShareModalOpen(false);
-                }}
-                className="h-12"
-              >
-                <Phone className="h-4 w-4 mr-2" />
-                SMS
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-      {/* Modal de visualisation de l'avatar en grand */}
-      <Dialog open={showAvatarModal} onOpenChange={setShowAvatarModal}>
-        <DialogContent className="max-w-4xl w-[95vw] h-[95vh] sm:h-auto p-0 bg-black/95 border-0">
-          <div className="relative w-full h-full flex flex-col">
-            {/* Header avec nom et bouton de fermeture */}
-            <div className="absolute top-0 left-0 right-0 z-10 bg-gradient-to-b from-black/80 to-transparent p-4 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <h3 className="text-white font-semibold text-lg">
-                  {profile.full_name}
-                </h3>
-                {profile.is_verified && (
-                  <Badge className="bg-green-500/20 text-green-300 border-green-500/30">
-                    <CheckCircle className="h-3 w-3 mr-1" />
-                    Vérifié
-                  </Badge>
-                )}
-              </div>
-              
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowAvatarModal(false)}
-                className="text-white hover:bg-white/20 rounded-full h-10 w-10 p-0"
-              >
-                <span className="sr-only">Fermer</span>
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </Button>
-            </div>
-
-            {/* Image en grand format */}
-            <div className="flex-1 flex items-center justify-center p-4 sm:p-8">
-              <div className="relative max-w-full max-h-full">
-                {profile.avatar_url ? (
-                  <SmartImage
-                    src={profile.avatar_url}
-                    alt={`Photo de profil de ${profile.full_name}`}
-                    context="detail"
-                    className="max-w-full max-h-[80vh] w-auto h-auto object-contain rounded-lg shadow-2xl"
-                    fallbackSrc="/placeholder.svg"
-                    showLoadingState={true}
-                  />
-                ) : (
-                  <div className="w-64 h-64 sm:w-96 sm:h-96 bg-primary rounded-full flex items-center justify-center shadow-2xl">
-                    <span className="text-white text-8xl sm:text-9xl font-bold">
-                      {profile.full_name.charAt(0).toUpperCase()}
+                    <span className="tnum w-8 shrink-0 text-right text-muted-foreground">
+                      {count}
                     </span>
                   </div>
-                )}
-              </div>
+                );
+              })}
             </div>
+          )}
 
-            {/* Footer avec informations supplémentaires (optionnel) */}
-            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-4 text-center">
-              <div className="flex items-center justify-center gap-4 text-white/80 text-sm">
-                {profile.city && (
-                  <div className="flex items-center gap-1">
-                    <MapPin className="h-4 w-4" />
-                    <span>{profile.city}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <Calendar className="h-4 w-4" />
-                  <span>Membre depuis {new Date(profile.created_at).getFullYear()}</span>
-                </div>
-              </div>
+          {reviewsLoading && reviews.length === 0 ? (
+            <div className="mt-5 space-y-3">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="skeleton-pulse h-24 rounded-lg bg-muted" />
+              ))}
             </div>
+          ) : reviewsError ? (
+            <p className="mt-5 text-body text-muted-foreground">
+              Les avis n'ont pas pu être chargés.
+            </p>
+          ) : reviews.length === 0 ? (
+            <p className="mt-5 text-body text-muted-foreground">
+              Aucun avis pour le moment. Les avis laissés par les acheteurs
+              apparaîtront ici.
+            </p>
+          ) : (
+            <>
+              <ul className="mt-5 divide-y divide-border rounded-lg border border-border bg-card">
+                {reviews.map((review) => (
+                  <li key={review.id} className="p-4 md:p-5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Avatar className="h-9 w-9 border border-border">
+                        <AvatarImage src={review.reviewer_avatar || undefined} alt="" />
+                        <AvatarFallback className="text-meta font-semibold">
+                          {review.reviewer_name.charAt(0).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="font-semibold text-foreground">
+                        {review.reviewer_name}
+                      </span>
+                      <ProfileStars rating={review.rating} />
+                      <span className="tnum text-meta font-semibold text-foreground">
+                        {review.rating} / 5
+                      </span>
+                      {review.is_verified_purchase && (
+                        <span className="inline-flex items-center gap-1 text-meta font-medium text-primary">
+                          <BadgeCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                          Achat vérifié
+                        </span>
+                      )}
+                      <span className="ml-auto text-meta text-muted-foreground">
+                        {formatRelativeTime(review.created_at)}
+                      </span>
+                    </div>
+                    {review.listing_title && (
+                      <p className="mt-2 text-meta text-muted-foreground">
+                        À propos de : {review.listing_title}
+                      </p>
+                    )}
+                    {review.comment && (
+                      <p className="mt-1.5 text-body text-foreground">{review.comment}</p>
+                    )}
+                    {review.response && (
+                      <div className="mt-3 border-l-2 border-primary pl-3">
+                        <p className="text-meta font-semibold text-foreground">
+                          Réponse de {profile.full_name.split(" ")[0]} ·{" "}
+                          <span className="font-normal text-muted-foreground">
+                            {formatRelativeTime(review.response.created_at)}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-body text-muted-foreground">
+                          {review.response.message}
+                        </p>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {reviews.length < profile.total_reviews && (
+                <div className="mt-6 text-center">
+                  <Button
+                    variant="outline"
+                    disabled={reviewsLoading}
+                    onClick={() => {
+                      const next = reviewsLimit + REVIEWS_STEP;
+                      setReviewsLimit(next);
+                      updateReviewsFilters({ limit: next });
+                    }}
+                  >
+                    {reviewsLoading
+                      ? "Chargement…"
+                      : `Afficher plus d'avis (${reviews.length} sur ${profile.total_reviews})`}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </main>
+
+      {/* Choix du canal de contact : seuls les canaux réels sont proposés */}
+      <Dialog open={showContactOptions} onOpenChange={setShowContactOptions}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-section">
+              Contacter {profile.full_name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Button
+              className="min-h-11 w-full justify-start"
+              onClick={() => {
+                setShowContactOptions(false);
+                handleDirectMessage();
+              }}
+            >
+              <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+              Envoyer un message sur FasoMarket
+            </Button>
+            {profile.phone && (
+              <>
+                <Button
+                  variant="outline"
+                  className="min-h-11 w-full justify-start"
+                  onClick={() => {
+                    window.location.href = `tel:${profile.phone}`;
+                    setShowContactOptions(false);
+                  }}
+                >
+                  <Phone className="h-4 w-4" strokeWidth={1.75} />
+                  Appeler le <span className="tnum">{profile.phone}</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="min-h-11 w-full justify-start"
+                  onClick={() => {
+                    const message = encodeURIComponent(
+                      `Bonjour ${profile.full_name}, je vous contacte depuis votre profil FasoMarket.`
+                    );
+                    window.open(
+                      `https://wa.me/${profile.phone!.replace(/\D/g, "")}?text=${message}`,
+                      "_blank",
+                      "noopener"
+                    );
+                    setShowContactOptions(false);
+                  }}
+                >
+                  <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+                  Écrire sur WhatsApp
+                </Button>
+              </>
+            )}
+            {!profile.phone && (
+              <p className="text-meta text-muted-foreground">
+                Ce vendeur n'a pas publié de numéro de téléphone.
+              </p>
+            )}
+            <p className="pt-1 text-meta text-muted-foreground">
+              Rencontrez le vendeur dans un lieu public et vérifiez l'article
+              avant de payer.
+            </p>
           </div>
         </DialogContent>
       </Dialog>
@@ -1129,6 +718,5 @@ const SellerProfile = () => {
     </div>
   );
 };
-      
 
 export default SellerProfile;

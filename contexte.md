@@ -302,3 +302,221 @@ La conversation a explicitement demandé une refonte premium et cohérente. Le p
 La base est posée. Le travail restant est surtout:
 - généraliser la même qualité aux derniers écrans non harmonisés,
 - faire le polish final sans casser les comportements métier.
+
+## 13) Direction visuelle actuelle (V2 sobre — remplace la V1 « marketplace originale »)
+
+La V1 (fond sable, rouge/jaune/vert, auvent rayé, motif bogolan, slogans)
+a été rejetée : trop de couleurs, rendu amateur. Ne pas y revenir.
+
+Direction V2, à respecter pour tout nouvel écran :
+- Une seule couleur de marque : vert profond `#0B5D3B` (liens, états actifs,
+  bouton principal, Publier). Prix en encre, gras. Rouge uniquement pour
+  erreurs et favori actif. Aucun jaune, aucun pastel par catégorie.
+- Fonds blanc / gris clair, texte encre, bordures 1px, radius 6-10px,
+  ombres quasi nulles, boutons non-pilules.
+- Une seule police : IBM Plex Sans (texte, titres, prix).
+- Logo : carré vert, F blanc, « Faso » en vert + « Market » en encre
+  (`src/components/Logo.tsx`). Aucun slogan.
+- Structure de vrai produit : recherche et annonces d'abord. Pas de hero
+  bannière, pas de bandeau confiance, pas de CTA en étapes, pas de cartes
+  décoratives empilées avant le contenu.
+- Textes factuels en français plain. Interdits : slogans, « dans votre
+  poche », « en quelques minutes », « rayons du marché », questions
+  d'accroche, superlatifs marketing. Compteurs uniquement réels.
+- Accueil : titre factuel + recherche quoi/ville + liens texte, catégories
+  en cellules bordées (icône monochrome, nom, nombre), « À la une » si
+  featured, dernières annonces, villes en liens texte, bande publier simple.
+- Header blanc, recherche rectangulaire, catégories en texte (desktop),
+  barre de navigation basse mobile blanche (actif vert, Publier vert simple),
+  masquée sur auth/admin/formulaires/détail annonce/messagerie ; place
+  réservée via la classe `has-bottom-nav` sur `<html>`.
+- Tokens dans `src/index.css` / `tailwind.config.ts` : les autres pages
+  héritent de la sobriété sans réécriture. Logique métier inchangée.
+
+## 14) V3 experte UI/UX (remplace la direction V2 de la section 13)
+
+La V2 sobre était correcte mais moyenne : recherche en double sur
+l'accueil, trop de texte avant les annonces sur mobile, catégories en
+grosses boîtes (dont des catégories vides), vert partout, cartes à
+hiérarchie faible. La V3 garde la sobriété V2 (une couleur de marque
+vert profond `#0B5D3B`, aucun arc-en-ciel, aucun slogan, aucun rendu
+IA — interdictions de la V1 toujours valables) et ajoute un vrai
+système typographique et de structure.
+
+### Système typographique
+- Police unique : **Inter** (Google Fonts, 400/500/600/700,
+  `display=swap`, fallback system-ui). Remplace IBM Plex Sans.
+- Échelle (tokens Tailwind dans `tailwind.config.ts`, ratio ~1,25,
+  aucune taille hors échelle dans les composants) :
+  `caption` 12/16, `meta` 13/18, `ui` 14/20, `body` 15/22,
+  `card` 15/20 (titre de carte, 500), `price` 17/22 (700),
+  `button` 15/20 (600), `nav` 14/20 (500),
+  `section` 20/26 (600, tracking -0,02em),
+  `page` 24/30 mobile et `page-lg` 28/34 desktop (700, -0,025em).
+- Hiérarchie par taille d'abord, graisse ensuite, couleur en soutien.
+  Le vert est réservé aux actions principales et états actifs ; les
+  liens secondaires sont en encre, soulignés au survol.
+- Chiffres tabulaires (classe `.tnum`) : prix, compteurs, résultats.
+- Contrastes AA vérifiés : texte secondaire 5,9:1 sur blanc,
+  vert 8,1:1. Aucun texte sous 12px. Inputs à 16px sur mobile
+  (pas de zoom iOS), 15px desktop. Focus clavier visible (anneau vert).
+
+### Structure
+- **Une seule recherche par écran** : le header masque sa recherche sur
+  `/` (recherche principale quoi + ville de l'accueil), `/listings` et
+  `/category/*` (recherche de la page annonces). Elle reste partout
+  ailleurs. La rangée catégories desktop du header est supprimée
+  (doublon du rail accueil et des chips annonces).
+- Accueil : titre factuel + compteur réel (somme des compteurs
+  catégories, jamais le nombre d'annonces récupérées qui est plafonné),
+  recherche compacte, chips recherches fréquentes neutres, rail de
+  catégories compact (défilant mobile, grille 4 colonnes desktop,
+  catégories avec annonces seulement, max 8, compteurs tabulaires),
+  « À la une » si featured, « Annonces récentes » sans répéter les
+  annonces à la une, bande publier simple. Pas de section villes.
+- Carte annonce : photo 4:3, prix d'abord (17/700, « F CFA » en 13px
+  gris), titre 15/500 sur 2 lignes à hauteur réservée, méta 13px
+  ville · date + état/vendeur, un seul badge (À la une > Nouveau),
+  favori 40px. Pas de libellé catégorie au-dessus du prix, pas de
+  compteur de vues sur la carte.
+- `/listings` : titre + compteur, tri visible près du compteur et
+  appliqué immédiatement, chips catégories neutres (actif vert,
+  catégories avec annonces seulement), filtres actifs toujours lisibles
+  en chips retirables une par une (+ compteur sur le bouton Filtres
+  mobile), panneau filtres compact (Ville/État/Prix, la catégorie est
+  déjà en chips), un seul bouton vert principal par écran.
+- Rythme : grille d'espacement 4/8px, gouttières cartes 12px mobile /
+  16-20px desktop, conteneur max 1280px, sections séparées par
+  l'espace, en-têtes alignés (titre gauche, lien encre droite).
+- Barre basse mobile : libellés 12px, icône + texte, actif vert 600,
+  cibles pleine hauteur, règles de masquage inchangées.
+- Code mort supprimé : anciens composants landing non importés
+  (CTASection, HeroSection, CategoriesGrid, RecentListings,
+  HeroAdCarousel, CitiesSection).
+- Logique métier inchangée (routes, auth, recherche, favoris,
+  Supabase, hooks). Icônes PWA toujours à l'ancien visuel.
+
+## 15) V4 produit complète (remplace la direction V3 de la section 14)
+
+La V3 sobre a été rejetée comme fade et limitée à l'accueil/annonces.
+La V4 couvre tous les écrans principaux et ajoute des fonctionnalités
+réelles. Interdictions V1 toujours valables (arc-en-ciel, slogans, IA).
+
+### Identité
+- Papier chaud, encre vert-noir, vert profond `#0B5D3B` (actions,
+  états actifs), `pine` vert très profond (bandeau header, footer,
+  panneaux vendeur/publier), ambre discipliné réservé à Publier,
+  badge À la une et signaux de valeur (non-lus). Rouge : erreurs et
+  favori actif seulement.
+- Système typographique Inter V3 conservé. `cn()` déclare l'échelle
+  à tailwind-merge (sinon text-button écrase la couleur des boutons).
+- Icônes PWA corrigées intégrées (192/512/maskable/apple/favicon/store).
+
+### Écrans
+Accueil, annonces, détail (galerie plein écran, carte vendeur réelle,
+barre d'action mobile), publier/éditer (étapes, aperçu direct,
+brouillon local, aide au prix réelle), messages (recherche, non lus,
+réponses rapides), favoris (recherche, tri), mes annonces (stats
+réelles, duplication), profil vendeur, mon profil (complétude réelle),
+marchand (réponses d'abord, graphiques réels), auth (onglets,
+afficher/masquer, force du mot de passe), secondaires et 404 utile,
+admin coquille aux tokens. Statistiques inventées retirées partout
+(vues fictives propriétaire, présence fictive, blog fictif, compteurs
+codés en dur).
+
+### Fonctionnalités (niveau réel)
+- Supabase : suggestions de recherche (catégories + titres, debounce,
+  clavier), badge non-lus (count léger), aide au prix (médiane des
+  annonces actives de la catégorie, si N ≥ 3), favoris reçus comptés.
+- Local : recherches récentes, recherches sauvegardées, préférence
+  grille/liste, brouillon de publication et duplication
+  (clé `fasomarket:publish-draft:v1`).
+- Partage Web Share + repli copie, galerie plein écran, bandeau
+  hors-ligne (événements navigateur).
+
+### Vérification V4
+Build OK sans variables d'environnement ; tsc : 6 erreurs de base
+restantes (TwoFactorAuthModal, AdminDashboard). Captures et tests
+d'interaction headless avec simulation Supabase au niveau réseau
+uniquement dans le navigateur de capture (17/17 assertions).
+Limites : pas de notifications push, paiement ou géolocalisation
+serveur (backend nouveau requis) ; badge non-lus rafraîchi à la
+navigation/focus, pas en temps réel ; blog sans système d'articles.
+
+## 16) V5 pack fonctionnalités sans toucher à la base
+
+Albert a choisi « tout le pack V5 » proposé après la V4 : 19 fonctionnalités,
+aucune nouvelle table, aucune migration, aucun nouveau champ. Lecture/écriture
+uniquement via les tables et hooks existants ; le reste en
+localStorage/IndexedDB/APIs navigateur. Identité V4 inchangée.
+
+### A. Rétention (local + lectures Supabase)
+- Alertes recherches sauvegardées : comptage exact `head:true` des annonces
+  actives créées depuis la dernière vérification (max 10 recherches),
+  bloc accueil, marquage vu à l'ouverture, pas d'alerte au premier passage.
+- Baisses de prix favoris : snapshot local à la mise en favori,
+  initialisation silencieuse des favoris pré-V5, badge « −X % »,
+  référence repartie après « Marquer comme vu » explicite.
+- Vendeurs suivis : liste locale, bouton profil vendeur + carte vendeur
+  détail, section accueil « Nouveautés de vos vendeurs » (limit 10).
+- Récemment consultées : historique local max 20, section accueil effaçable.
+- Collections de favoris + notes privées locales (dites jamais envoyées).
+
+### B. Décision et négociation
+- Comparateur max 4 (sélection locale persistée), barre flottante
+  masquée sur Messages/Publier/auth/admin, tableau données fraîches
+  lecture seule, « Prix le plus bas » / « La plus récente » factuels.
+- Offre de prix : message structuré texte plain via la messagerie
+  existante (« Offre de prix : 70 000 F CFA » + annonce + lien),
+  réponses Accepter/Refuser/Contre-proposer côté vendeur uniquement
+  sur une offre de l'autre partie sans réponse. Aucun envoi automatique.
+- Vigilance prix anormal : prix < 40 % de la médiane catégorie
+  (N minimum 5, annonce courante exclue), encadré factuel non accusatoire.
+- Rendez-vous d'achat : message structuré + fichier .ics téléchargeable,
+  suggestions de lieux publics, validation date future.
+
+### C. Terrain Burkina
+- Affiche QR PNG 1080×1350 générée en canvas (paquet `qrcode` importé
+  dynamiquement au clic, chunk ~24 Ko / 9,5 Ko gzip), photo CORS avec
+  repli fond uni, partage fichier Web Share si disponible.
+- Mode éco-données auto/on/off (saveData, 2g/slow-2g), URLs Storage
+  transformées `/render/image/` qualité 55 avec repli automatique si
+  la transformation échoue, lazy renforcé, indicateur discret.
+- Compression photos avant upload : max 1600 px, WebP 0,82 (repli JPEG
+  puis original), gain mesuré affiché.
+- Brouillon IndexedDB (`fasomarket-drafts`, magasin `draft-photos`) :
+  photos locales restaurées avec les textes, ordre exact, suppression à
+  publication/abandon, quota géré sans bloquer. Corrige la limite V4.
+- Recherche vocale fr-FR (bouton absent si API absente) et lecture
+  vocale d'annonce speechSynthesis.
+
+### D. Vendeurs
+- Score qualité transparent /100 (photos 25, description 20, titre 15,
+  prix 10 + cohérence médiane 5 exclue du total sans données, contact 10,
+  ville/catégorie/état 5) en publication en direct et dans Mes annonces,
+  règles affichées, aucune promesse de performance.
+- Statistiques détaillées (top vues, répartitions, mois) + export CSV
+  `;` BOM UTF-8. Favoris marchand inconnus affichés comme tels, pas 0.
+- Doublon avant publication : même catégorie + similarité titre Dice
+  (≥0,90, ou ≥0,80 + prix ±20 %, ou ≥0,65 + description ≥0,70 + prix
+  ±10 %), avertissement avec liens, « Publier quand même » toujours
+  possible, duplication volontaire V4 signalée comme telle.
+
+### E. Application installée
+- Raccourcis manifest Publier/Messages/Favoris, badge icône Badging API
+  synchronisé sur le compteur non-lus du Header (zéro requête en plus).
+- Invitation à installer : 2e visite + 8 s ou 45 s, refus mémorisé
+  14 jours, instructions iOS Safari sobres, masquée sur les écrans
+  à barre d'action propre.
+
+### Vérification V5
+Build OK sans variables d'environnement ; tsc : 6 erreurs de base
+connues (TwoFactorAuthModal, AdminDashboard), aucune nouvelle.
+Tests d'interaction headless avec Supabase simulé au niveau réseau
+uniquement dans le navigateur de capture (`v5-tests/`, hors zip) :
+voir rapport de livraison pour le score exact. Captures
+`apercu-v5-*.png` regardées, 0 débordement horizontal mobile,
+police min 12 px. Limites : voix/badge/install selon navigateur,
+transformation images Storage à confirmer sur le plan Supabase réel,
+alertes vérifiées à l'ouverture (pas de push), affiche QR dépendante
+du CORS des photos hébergées (repli propre).

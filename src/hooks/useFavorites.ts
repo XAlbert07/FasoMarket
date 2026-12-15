@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { Favorite } from '@/types/database';
 import { useToast } from '@/hooks/use-toast';
+import { recordFavoritePrice, removeFavoritePrice } from '@/lib/retention';
 
 const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> => {
   const listings = favoritesData.map(f => f.listing).filter(Boolean);
@@ -72,6 +73,10 @@ export const useFavorites = () => {
       return enriched[0];
     },
     onSuccess: (enriched) => {
+      // Prix de référence local (V5) : servira à signaler une baisse.
+      if (enriched.listing?.price) {
+        recordFavoritePrice(enriched.listing_id, enriched.listing.price);
+      }
       queryClient.setQueryData(['favorites', user?.id], (old: Favorite[] = []) => {
         if (old.some(f => f.listing_id === enriched.listing_id)) return old;
         return [enriched, ...old];
@@ -92,6 +97,8 @@ export const useFavorites = () => {
       return listingId;
     },
     onSuccess: (listingId) => {
+      // Retrait du favori = retrait du prix de référence local.
+      removeFavoritePrice(listingId);
       queryClient.setQueryData(['favorites', user?.id], (old: Favorite[] = []) => {
         return old.filter(f => f.listing_id !== listingId);
       });
