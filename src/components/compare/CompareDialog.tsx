@@ -11,8 +11,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { cn, formatPrice, formatRelativeTime } from "@/lib/utils";
-import {
 import { isPubliclyVisible } from "@/lib/listingFreshness";
+import {
   clearCompare,
   getCompareItems,
   removeFromCompare,
