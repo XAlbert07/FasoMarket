@@ -25,7 +25,7 @@ const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> =
   const profilesMap = new Map((profilesRes.data || []).map((p: any) => [p.id, p]));
   const categoriesMap = new Map((categoriesRes.data || []).map((c: any) => [c.id, c]));
 
-  return favoritesData.filter((fav: any) => !fav.listing || isPubliclyVisible(fav.listing)).map((fav: any) => {
+  return favoritesData.map((fav: any) => {
     if (!fav.listing) return fav;
     const profile = profilesMap.get(fav.listing.user_id);
     const cat = categoriesMap.get(fav.listing.category_id);
@@ -38,7 +38,7 @@ const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> =
         category: cat?.name || 'Non spécifiée'
       }
     };
-  });
+  }).filter((fav: any) => !fav.listing || isPubliclyVisible(fav.listing));
 };
 
 export const useFavorites = () => {

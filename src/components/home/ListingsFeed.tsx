@@ -5,6 +5,7 @@ import { ListingCardSkeletonRow } from "@/components/home/ListingCardSkeleton";
 import { SectionHeader } from "@/components/home/SectionHeader";
 import { Listing } from "@/types/database";
 import PublishButton from "@/components/PublishButton";
+import { listingFreshness } from "@/lib/listingFreshness";
 
 interface CategoryItem {
   id: string;
@@ -31,11 +32,12 @@ export const ListingsFeed = ({
   onToggleFavorite,
 }: ListingsFeedProps) => {
   const hasListings = listings.length > 0;
+  const hasFresh = listings.some((listing) => listingFreshness(listing).state === "fresh");
 
   return (
     <section className="container mx-auto px-4 pt-8 md:pt-10">
       <SectionHeader
-        title="Annonces récentes"
+        title={hasFresh ? "Annonces récentes" : "Annonces en ligne"}
         href={hasListings ? "/listings" : undefined}
       />
 
