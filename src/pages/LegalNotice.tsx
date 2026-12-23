@@ -6,16 +6,15 @@ import {
 } from "@/components/account/StaticPage";
 
 /**
- * Mentions légales (V4) : contenu existant conservé tel quel,
- * mise en page lisible. Note : l'email ci-dessous (contact@fasomarket.com)
- * diffère de celui affiché dans le pied de page (contact@fasomarket.bf) ;
- * l'harmonisation relève d'une décision de l'éditeur, pas de la refonte.
+ * Mentions légales : email harmonisé avec le reste du site
+ * (contact@fasomarket.bf) et hébergement réel du site (Vercel,
+ * base de données Supabase).
  */
 const LegalNotice = () => (
   <StaticPage
     title="Mentions légales"
     intro="Informations légales concernant FasoMarket."
-    meta="Dernière mise à jour : septembre 2025. Ces mentions évoluent avec le développement du projet."
+    meta="Dernière mise à jour : décembre 2026. Ces mentions évoluent avec le développement du projet."
   >
     <StaticSection title="Éditeur du site">
       <StaticContactLines
@@ -24,8 +23,8 @@ const LegalNotice = () => (
           { label: "Statut", value: "Projet en développement" },
           {
             label: "Email",
-            value: "contact@fasomarket.com",
-            href: "mailto:contact@fasomarket.com",
+            value: "contact@fasomarket.bf",
+            href: "mailto:contact@fasomarket.bf",
           },
           { label: "Localisation", value: "Koudougou, Burkina Faso" },
         ]}
@@ -34,11 +33,21 @@ const LegalNotice = () => (
 
     <StaticSection title="Hébergement">
       <p>
-        Le site est hébergé par <strong>Supabase Inc.</strong>, 970 Toa Payoh
-        North #07-04, Singapore 318992.
+        Le site est hébergé par <strong>Vercel Inc.</strong> (
+        <a
+          href="https://vercel.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          vercel.com
+        </a>
+        ).
       </p>
       <p>
-        Site web :{" "}
+        La base de données et le stockage des annonces sont fournis par{" "}
+        <strong>Supabase Inc.</strong>, 970 Toa Payoh North #07-04, Singapore
+        318992 (
         <a
           href="https://supabase.com"
           target="_blank"
@@ -47,6 +56,7 @@ const LegalNotice = () => (
         >
           supabase.com
         </a>
+        ).
       </p>
     </StaticSection>
 

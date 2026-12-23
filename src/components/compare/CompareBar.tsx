@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { ChevronDown, GitCompareArrows, ImageIcon, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ const CompareBar = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [needSecond, setNeedSecond] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const sync = () => {
@@ -44,20 +45,46 @@ const CompareBar = () => {
 
   /* Masquée là où elle gênerait une action en cours (compositeur
      Messages, publication, authentification, admin). */
-  if (
+  const hidden =
     items.length === 0 ||
     ["/messages", "/publish", "/edit-listing", "/login", "/admin"].some((p) =>
       pathname.startsWith(p)
-    )
-  )
-    return null;
+    );
+
+  /* La barre est fixe : sans réserve en bas de page, elle recouvre
+     le pied de page une fois arrivé tout en bas, et ses liens
+     deviennent inatteignables. On réserve donc sous le contenu
+     la hauteur mesurée de la barre + son décalage bas + une marge,
+     le temps qu'elle est visible. */
+  useEffect(() => {
+    const bar = barRef.current;
+    if (hidden || !bar) {
+      document.body.style.paddingBottom = "";
+      return;
+    }
+    const reserve = () => {
+      const bottomOffset = Number.parseFloat(getComputedStyle(bar).bottom) || 0;
+      document.body.style.paddingBottom = `${bar.offsetHeight + bottomOffset + 16}px`;
+    };
+    reserve();
+    const observer = new ResizeObserver(reserve);
+    observer.observe(bar);
+    window.addEventListener("resize", reserve);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reserve);
+      document.body.style.paddingBottom = "";
+    };
+  }, [hidden, collapsed, items.length]);
+
+  if (hidden) return null;
 
   const positionClass =
     "fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 sm:inset-x-auto sm:right-5 md:bottom-6";
 
   if (collapsed) {
     return (
-      <div className={cn(positionClass, "flex justify-end")}>
+      <div ref={barRef} className={cn(positionClass, "flex justify-end")}>
         <button
           type="button"
           onClick={() => setCollapsed(false)}
@@ -74,6 +101,7 @@ const CompareBar = () => {
   return (
     <>
       <div
+        ref={barRef}
         className={cn(
           positionClass,
           "rounded-[10px] border border-border bg-card p-2.5 shadow-lg sm:w-[26rem]",

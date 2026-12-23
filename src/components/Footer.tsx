@@ -1,13 +1,7 @@
 import { Facebook, Instagram, Mail, MapPin, Phone } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/Logo";
-
-const popularCategories = [
-  { name: "Véhicules", href: "/category/vehicules" },
-  { name: "Immobilier", href: "/category/immobilier" },
-  { name: "Téléphones", href: "/category/telephones" },
-  { name: "Maison & Jardin", href: "/category/maison" },
-];
+import { useCategories } from "@/hooks/useCategories";
 
 const platformLinks = [
   { name: "Comment publier", href: "/how-to-publish" },
@@ -24,6 +18,16 @@ const legalLinks = [
 
 export const Footer = () => {
   const year = new Date().getFullYear();
+  const { categories } = useCategories();
+
+  /* Catégories réelles de la base, celles qui ont des annonces,
+     les plus fournies d'abord : le pied de page ne peut plus
+     lister une catégorie qui n'existe pas ou qui est vide. */
+  const popularCategories = [...categories]
+    .filter((category) => category.listing_count > 0)
+    .sort((a, b) => b.listing_count - a.listing_count)
+    .slice(0, 5)
+    .map((category) => ({ name: category.name, href: category.href }));
 
   return (
     <footer className="bg-pine text-pine-foreground">
@@ -56,13 +60,21 @@ export const Footer = () => {
           <div>
             <h3 className="mb-3 text-meta font-semibold text-pine-foreground">Catégories</h3>
             <ul className="space-y-1 text-ui">
-              {popularCategories.map((link) => (
-                <li key={link.name}>
-                  <Link to={link.href} className="inline-block py-1 text-pine-foreground/75 transition-colors hover:text-pine-foreground">
-                    {link.name}
+              {popularCategories.length > 0 ? (
+                popularCategories.map((link) => (
+                  <li key={link.name}>
+                    <Link to={link.href} className="inline-block py-1 text-pine-foreground/75 transition-colors hover:text-pine-foreground">
+                      {link.name}
+                    </Link>
+                  </li>
+                ))
+              ) : (
+                <li>
+                  <Link to="/listings" className="inline-block py-1 text-pine-foreground/75 transition-colors hover:text-pine-foreground">
+                    Toutes les annonces
                   </Link>
                 </li>
-              ))}
+              )}
             </ul>
           </div>
 
