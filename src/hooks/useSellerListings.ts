@@ -1,6 +1,7 @@
 // hooks/useSellerListings.ts
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { filterPublicListings, sortFreshFirst } from '@/lib/listingFreshness';
 
 // Interface pour une annonce dans le contexte du profil vendeur
 export interface SellerListing {
@@ -20,6 +21,9 @@ export interface SellerListing {
   category_name: string;
   favorites_count: number;
   category?: string;
+  expires_at?: string | null;
+  featured?: boolean;
+  categories?: { name: string; slug?: string };
 }
 
 // Interface pour les options de filtrage et tri
@@ -92,7 +96,9 @@ export const useSellerListings = (sellerId: string, initialFilters?: ListingsFil
           created_at,
           updated_at,
           views_count,
-          category_id
+          category_id,
+          expires_at,
+          featured
         `, { count: 'exact' }) // count: 'exact' pour obtenir le nombre total
         .eq('user_id', sellerId); // Filtre principal : annonces du vendeur spécifique
 
@@ -144,7 +150,7 @@ export const useSellerListings = (sellerId: string, initialFilters?: ListingsFil
         if (uniqueCategoryIds.length > 0) {
           const { data: categoriesData, error: categoriesError } = await supabase
             .from('categories')
-            .select('id, name')
+            .select('id, name, slug')
             .in('id', uniqueCategoryIds);
 
           if (!categoriesError && categoriesData) {
@@ -174,7 +180,11 @@ export const useSellerListings = (sellerId: string, initialFilters?: ListingsFil
         category_id: item.category_id || '',
         // Utilisation de notre map pour récupérer le nom de la catégorie
         category_name: item.category_id ? (categoriesMap[item.category_id] || 'Non catégorisé') : 'Non catégorisé',
-        favorites_count: 0 
+        favorites_count: 0,
+        expires_at: item.expires_at ?? null,
+        featured: Boolean(item.featured),
+        category: item.category_id ? (categoriesMap[item.category_id] || undefined) : undefined,
+        categories: item.category_id && categoriesMap[item.category_id] ? { name: categoriesMap[item.category_id] } : undefined
       }));
 
       // Calcul des métadonnées de pagination 
@@ -191,7 +201,7 @@ export const useSellerListings = (sellerId: string, initialFilters?: ListingsFil
       };
 
       // Mise à jour des états
-      setListings(transformedListings);
+      setListings(currentFilters.status === 'all' ? transformedListings : sortFreshFirst(filterPublicListings(transformedListings)));
       setPagination(paginationMeta);
 
     } catch (err) {

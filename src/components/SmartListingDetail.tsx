@@ -22,6 +22,7 @@ import { SafetyTips, SellerCard } from "@/components/listing-detail/SellerCard";
 import OfferPanel from "@/components/listing-detail/OfferPanel";
 import PriceWarning from "@/components/listing-detail/PriceWarning";
 import { recordRecentlyViewed } from "@/lib/retention";
+import { isPubliclyVisible, listingFreshness } from "@/lib/listingFreshness";
 import SimilarListingsSection from "@/components/listing-detail/SimilarListingsSection";
 
 const DetailSkeleton = () => (
@@ -128,7 +129,7 @@ const SmartListingDetail = () => {
   }
 
   // Une annonce suspendue, expirée ou vendue ne reste pas visible publiquement.
-  if (listing.status !== "active") {
+  if (listing.status !== "active" || !isPubliclyVisible(listing)) {
     const text =
       listing.status === "sold"
         ? "Cette annonce a été vendue et n'est plus disponible."
@@ -252,6 +253,12 @@ const BuyerListingDetail = ({ listing, previewAsBuyer = false }: { listing: any;
           </div>
         )}
         <ListingBreadcrumb listing={listing} />
+        {listingFreshness(listing).state === "stale" && (
+          <p className="mt-3 rounded-[10px] border border-border bg-muted px-4 py-2.5 text-ui text-muted-foreground">
+            Disponibilité à confirmer : cette annonce n'a pas été renouvelée récemment.
+            Confirmez le prix et la disponibilité avec le vendeur avant de vous déplacer.
+          </p>
+        )}
 
         {/*
           Mobile : décision, galerie, vendeur, détails, sécurité.

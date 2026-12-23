@@ -14,6 +14,7 @@ import {
 } from "@/components/home/RetentionSections";
 import { PublishStrip } from "@/components/home/PublishStrip";
 import { addRecentSearch } from "@/lib/searchStore";
+import { listingFreshness } from "@/lib/listingFreshness";
 import { SearchCategoryOption } from "@/components/search/SearchCombobox";
 
 /**
@@ -50,7 +51,7 @@ export const PremiumHome = () => {
   );
 
   const sponsoredListings = useMemo(
-    () => listings.filter((listing) => Boolean(listing.featured)).slice(0, 5),
+    () => listings.filter((listing) => Boolean(listing.featured) && listingFreshness(listing).promotable).slice(0, 5),
     [listings]
   );
   const recentListings = useMemo(() => {

@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "assetlinks:generate": "node scripts/generate-assetlinks.mjs",
-    "twa:manifest": "node scripts/generate-twa-manifest.mjs"
+    "twa:manifest": "node scripts/generate-twa-manifest.mjs",
+    "test": "node --test tests/listingFreshness.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

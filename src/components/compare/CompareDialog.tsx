@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { cn, formatPrice, formatRelativeTime } from "@/lib/utils";
+import { isPubliclyVisible } from "@/lib/listingFreshness";
 import {
   clearCompare,
   getCompareItems,
@@ -97,7 +98,7 @@ const CompareDialog = ({
         const { data, error } = await supabase
           .from("listings")
           .select(
-            "id, title, price, currency, location, condition, images, views_count, created_at, user_id, categories ( name )",
+            "id, title, price, currency, location, condition, images, views_count, created_at, user_id, status, expires_at, featured, categories ( name, slug )",
           )
           .in("id", ids);
         if (cancelled) return;
@@ -120,7 +121,7 @@ const CompareDialog = ({
         if (cancelled) return;
 
         const rows: Record<string, CompareRow> = {};
-        data.forEach((row: any) => {
+        data.filter((row: any) => isPubliclyVisible({ ...row, categories: row.categories })).forEach((row: any) => {
           const firstImage = Array.isArray(row.images) ? row.images[0] : null;
           rows[row.id] = {
             id: row.id,
@@ -156,8 +157,10 @@ const CompareDialog = ({
   }, [open, idsKey]);
 
   const rows = useMemo(
-    () => snapshots.map((snapshot) => freshRows[snapshot.id] ?? rowFromSnapshot(snapshot)),
-    [snapshots, freshRows],
+    () => snapshots
+      .filter((snapshot) => freshFailed || Object.keys(freshRows).length === 0 || freshRows[snapshot.id])
+      .map((snapshot) => freshRows[snapshot.id] ?? rowFromSnapshot(snapshot)),
+    [snapshots, freshRows, freshFailed],
   );
 
   const lowestPrice = rows.length > 1 ? Math.min(...rows.map((r) => r.price)) : null;

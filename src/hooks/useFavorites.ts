@@ -4,6 +4,7 @@ import { useAuthContext } from '@/contexts/AuthContext';
 import { Favorite } from '@/types/database';
 import { useToast } from '@/hooks/use-toast';
 import { recordFavoritePrice, removeFavoritePrice } from '@/lib/retention';
+import { isPubliclyVisible } from '@/lib/listingFreshness';
 
 const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> => {
   const listings = favoritesData.map(f => f.listing).filter(Boolean);
@@ -37,7 +38,7 @@ const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> =
         category: cat?.name || 'Non spécifiée'
       }
     };
-  });
+  }).filter((fav: any) => !fav.listing || isPubliclyVisible(fav.listing));
 };
 
 export const useFavorites = () => {

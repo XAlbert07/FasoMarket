@@ -315,6 +315,7 @@ const PublishListing = () => {
         description: formData.description,
         price: parseFloat(formData.price),
         category_id: categoryId,
+        category_name: formData.category,
         location: formData.location,
         condition: formData.condition,
         phone: formData.phone,
