@@ -13,6 +13,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   SearchX,
   Shield,
   Trash2,
@@ -59,6 +60,7 @@ import { useCreateListing, useListings } from "@/hooks/useListings";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
+import { expiresAtForCategory, listingFreshness } from "@/lib/listingFreshness";
 import { cn } from "@/lib/utils";
 import type { Listing } from "@/types/database";
 
@@ -307,7 +309,7 @@ const MyListings = () => {
           suspension_reason: null,
           suspended_until: null,
           updated_at: new Date().toISOString(),
-          expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          expires_at: expiresAtForCategory(listing.categories?.name ?? listing.category),
         })
         .eq("id", listing.id)
         .eq("user_id", user.id);
@@ -316,6 +318,29 @@ const MyListings = () => {
       toast({ title: "Annonce réactivée", description: "Elle est de nouveau visible par les acheteurs." });
     } catch {
       toast({ title: "Erreur", description: "Impossible de réactiver l'annonce.", variant: "destructive" });
+    } finally {
+      setOperationId(null);
+    }
+  };
+
+  const handleRenew = async (listing: Listing) => {
+    if (!user?.id) return;
+    setOperationId(listing.id);
+    try {
+      const { error: renewError } = await supabase
+        .from("listings")
+        .update({
+          status: "active",
+          expires_at: expiresAtForCategory(listing.categories?.name ?? listing.category),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", listing.id)
+        .eq("user_id", user.id);
+      if (renewError) throw renewError;
+      fetchUserListings(user.id);
+      toast({ title: "Annonce renouvelée", description: "Disponibilité confirmée, elle repasse en annonce fraîche." });
+    } catch {
+      toast({ title: "Erreur", description: "Impossible de renouveler l'annonce.", variant: "destructive" });
     } finally {
       setOperationId(null);
     }
@@ -681,6 +706,16 @@ const MyListings = () => {
                                     <Copy className="h-4 w-4" strokeWidth={1.75} />
                                     Dupliquer l'annonce
                                   </DropdownMenuItem>
+                                  {listing.status === "active" && listingFreshness(listing).state !== "fresh" && (
+                                    <DropdownMenuItem
+                                      className="gap-2"
+                                      disabled={operating}
+                                      onClick={() => handleRenew(listing)}
+                                    >
+                                      <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
+                                      Confirmer et renouveler
+                                    </DropdownMenuItem>
+                                  )}
                                   {listing.status === "active" && (
                                     <DropdownMenuItem
                                       className="gap-2"

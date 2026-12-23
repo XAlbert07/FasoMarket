@@ -6,6 +6,7 @@ import { SmartImage } from "@/components/ui/SmartImage";
 import { Listing } from "@/types/database";
 import { cn, formatPrice } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { listingFreshness } from "@/lib/listingFreshness";
 import {
   isInCompare,
   toggleCompare,
@@ -133,12 +134,15 @@ export const ListingCard = ({
     ? priceText.slice(0, -" F CFA".length)
     : priceText;
 
+  const freshness = listingFreshness(listing);
   const badge =
-    showFeatured && listing.featured
-      ? { label: "À la une", featured: true }
-      : isNew
-        ? { label: "Nouveau", featured: false }
-        : null;
+    freshness.state === "stale"
+      ? { label: "Disponibilité à confirmer", featured: false }
+      : showFeatured && listing.featured && freshness.promotable
+        ? { label: "À la une", featured: true }
+        : isNew
+          ? { label: "Nouveau", featured: false }
+          : null;
 
   const metaExtras = [
     conditionLabel,

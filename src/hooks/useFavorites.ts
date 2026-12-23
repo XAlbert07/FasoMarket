@@ -4,6 +4,7 @@ import { useAuthContext } from '@/contexts/AuthContext';
 import { Favorite } from '@/types/database';
 import { useToast } from '@/hooks/use-toast';
 import { recordFavoritePrice, removeFavoritePrice } from '@/lib/retention';
+import { isPubliclyVisible } from '@/lib/listingFreshness';
 
 const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> => {
   const listings = favoritesData.map(f => f.listing).filter(Boolean);
@@ -24,7 +25,7 @@ const enrichFavoritesBatch = async (favoritesData: any[]): Promise<Favorite[]> =
   const profilesMap = new Map((profilesRes.data || []).map((p: any) => [p.id, p]));
   const categoriesMap = new Map((categoriesRes.data || []).map((c: any) => [c.id, c]));
 
-  return favoritesData.map((fav: any) => {
+  return favoritesData.filter((fav: any) => !fav.listing || isPubliclyVisible(fav.listing)).map((fav: any) => {
     if (!fav.listing) return fav;
     const profile = profilesMap.get(fav.listing.user_id);
     const cat = categoriesMap.get(fav.listing.category_id);

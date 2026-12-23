@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { Listing, SearchFilters } from '@/types/database';
 import { useToast } from '@/hooks/use-toast';
+import { expiresAtForCategory, filterPublicListings, sortFreshFirst } from '@/lib/listingFreshness';
 
 /**
  * Interface complète pour le hook useListings
@@ -266,7 +267,8 @@ export const useListings = (): UseListingsReturn => {
       }
 
       const enrichedListings = await enrichListingsBatch(data || []);
-      setListings(enrichedListings);
+      const visible = filterPublicListings(enrichedListings);
+      setListings(!filters?.sortBy || filters.sortBy === 'date' ? sortFreshFirst(visible) : visible);
       setHasMore((data || []).length === LISTINGS_PAGE_SIZE);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Erreur de chargement';
@@ -307,7 +309,8 @@ export const useListings = (): UseListingsReturn => {
       if (error) throw error;
 
       const enrichedListings = await enrichListingsBatch(data || []);
-      setListings((prev) => [...prev, ...enrichedListings]);
+      const visible = filterPublicListings(enrichedListings);
+      setListings((prev) => sortFreshFirst([...prev, ...visible]));
       setCurrentPage(nextPage);
       setHasMore((data || []).length === LISTINGS_PAGE_SIZE);
     } catch (err) {
@@ -392,7 +395,7 @@ export const useListings = (): UseListingsReturn => {
         categories: undefined
       }));
 
-      setListings(processedListings);
+      setListings(sortFreshFirst(filterPublicListings(processedListings)));
 
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Erreur de chargement';
@@ -682,6 +685,7 @@ export const useCreateListing = () => {
           currency: listingData.currency || 'XOF',
           user_id: user.id,
           status: 'active',
+          expires_at: expiresAtForCategory(listingData.category_name),
           views_count: 0
         })
         .select()

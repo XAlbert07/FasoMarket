@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import ListingCard from "@/components/listings/ListingCard";
 import { SectionHeader } from "@/components/home/SectionHeader";
 import { supabase } from "@/lib/supabase";
+import { filterPublicListings, sortFreshFirst } from "@/lib/listingFreshness";
 import { formatPrice } from "@/lib/utils";
 import { getSavedSearches, SavedSearch } from "@/lib/searchStore";
 import {
@@ -382,7 +383,7 @@ async function fetchFollowedSellersListings(
     (profiles ?? []).map((profile) => [profile.id, profile])
   );
 
-  return listings.map((listing) => ({
+  return sortFreshFirst(filterPublicListings(listings)).map((listing) => ({
     ...listing,
     profiles: profilesById.get(listing.user_id) ?? undefined,
     category: listing.categories?.name ?? listing.category,
